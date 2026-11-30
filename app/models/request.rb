@@ -431,7 +431,7 @@ class Request < ApplicationRecord
   def stale_approval_message
     "This request can't be approved: the requested date (#{requested_due_date.strftime(EMAIL_DATE_FORMAT)}) is not " \
       "later than the assignment's current due date (#{assignment.due_date.strftime(EMAIL_DATE_FORMAT)}). " \
-      'Edit it to choose a later date, or reject it.'
+      'Edit it to choose a later date, or deny it.'
   end
 
   def flag_auto_approval_breakdown(reason)

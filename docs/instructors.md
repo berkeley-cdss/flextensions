@@ -37,7 +37,7 @@ Canvas and Gradescope keep using a student's extension even when the class deadl
 After moving a deadline later, click **Sync Assignments**, then check the dates of students with approved extensions in the LMS and remove any extensions they no longer need. After the sync:
 
 - Affected requests show 0 days, and their pages explain what happened.
-- Pending requests for a date that is no longer later than the deadline can't be approved. Edit the request to choose a later date, or reject it.
+- Pending requests for a date that is no longer later than the deadline can't be approved. Edit the request to choose a later date, or deny it.
 
 ### Enabling Assignments
 
@@ -74,12 +74,12 @@ You can respond to requests in two ways:
 **Method 1: Requests Overview Page**
 1. Go to the **Requests** tab.
 2. Locate a pending request.
-3. Click the green **Approve** or red **Reject** button in the Actions column.
+3. Click the green **Approve** or red **Deny** button in the Actions column.
 
 **Method 2: Extension Request Details Page**
 1. Click one of the **three viewing options** of a request.
 2. Review assignment details and student’s explanation.
-3. Click **Approve** or **Reject** at the bottom.
+3. Click **Approve** or **Deny** at the bottom.
 4. The request status will update in real time.
 
 ## Viewing Request History

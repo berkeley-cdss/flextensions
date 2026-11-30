@@ -1229,7 +1229,7 @@ RSpec.describe RequestsController, type: :controller do
         get :show, params: { course_id: course.id, id: request.id }
 
         expect(assigns(:number_of_days)).to eq(0)
-        expect(response.body).to include('this extension no longer adds any time', 'Canvas or Gradescope may still be using')
+        expect(response.body).to include('this extension no longer adds any time', 'Canvas may still be using')
       end
 
       it 'shows 0 days in the request list' do
@@ -1268,16 +1268,16 @@ RSpec.describe RequestsController, type: :controller do
 
         page = Capybara.string(response.body)
         expect(page).to have_button('Approve', disabled: true)
-        expect(page).to have_button('Reject', disabled: false)
-        expect(response.body).to include("this request can't be approved")
+        expect(page).to have_button('Deny', disabled: false)
+        expect(page).to have_text("this request can't be approved")
       end
 
-      it 'asks staff to check the LMS for an approved extension' do
+      it 'asks staff to check Canvas for an approved extension' do
         request.update!(status: 'approved')
 
         get :show, params: { course_id: course.id, id: request.id }
 
-        expect(response.body).to include('The LMS may still be using this earlier date', "check the student's date in the LMS")
+        expect(Capybara.string(response.body)).to have_text("Canvas may still be using this earlier date for this student. Please check the student's date in Canvas")
       end
 
       it 'does not show a negative count in the request list' do
@@ -1298,7 +1298,7 @@ RSpec.describe RequestsController, type: :controller do
         post :mass_approve, params: { course_id: course.id, request_ids: [ request.id ] }, format: :json
 
         expect(response.parsed_body['failed_ids']).to contain_exactly(request.id)
-        expect(response.parsed_body['message']).to include('1 of these asks for a date that is not later')
+        expect(response.parsed_body['message']).to include("1 request can't be approved because the requested date is not later")
         expect(request.reload.status).to eq('pending')
         expect(lms_facade).not_to have_received(:provision_extension)
       end
