@@ -55,11 +55,12 @@ Faultline.configure do |config|
   #
   # This lambda is instance_exec'd inside Faultline's own controller, which does
   # not have the app's `current_user` helper, so we resolve the user the same way
-  # ApplicationController#current_user does (User.find_by(canvas_uid:
-  # session[:user_id])) and then require `admin?`.
+  # ApplicationController#session_user does and then require `admin?`. As there,
+  # a blank session must never reach the query: `find_by(canvas_uid: nil)`
+  # matches an account whose canvas_uid is null, not "nobody".
   config.authenticate_with = lambda { |request|
-    user = User.find_by(canvas_uid: request.session[:user_id])
-    !!user&.admin?
+    canvas_uid = request.session[:user_id]
+    canvas_uid.present? && !!User.find_by(canvas_uid: canvas_uid)&.admin?
   }
 
   # Optional: Additional authorization after authentication
