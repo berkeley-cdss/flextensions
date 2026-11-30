@@ -240,7 +240,7 @@ Faultline.configure do |config|
   #
   # An unhandled request exception reaches Faultline twice. The Rack middleware
   # (enable_middleware above, innermost in the stack) sees it first and records
-  # the request, the signed-in user and the captured locals. It then re-raises,
+  # the request and the signed-in user. It then re-raises,
   # and ActionDispatch::Executor at the top of the stack reports the very same
   # exception to Rails.error with source "application.action_dispatch", which
   # the error subscriber would turn into a second occurrence with no user and
@@ -313,3 +313,22 @@ Faultline.configure do |config|
   # Profile mode: :cpu (CPU time), :wall (wall clock), or :object (allocations)
   # config.apm_profile_mode = :cpu
 end
+
+# Faultline's middleware wraps every request, including ignored paths, in a
+# TracePoint that fires on each line of Ruby so it can save local variables when
+# something raises. That slows every request, and the saved variables bypass
+# config.filter_parameters. The gem has no setting for it, and turning off
+# enable_middleware would also stop unhandled request errors being recorded
+# (see before_track above), so skip only the tracing. New occurrences have no
+# local variables; everything else the middleware records is unchanged.
+#
+# This overrides a private method: spec/requests/faultline_tracing_spec.rb fails
+# if a Faultline update stops it from applying.
+module FaultlineWithoutTracing
+  private
+
+  def with_local_variable_capture
+    yield
+  end
+end
+Faultline::Middleware.prepend(FaultlineWithoutTracing)
