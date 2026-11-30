@@ -52,6 +52,16 @@ RSpec.describe 'Admin dashboard access', type: :request do
     end
   end
 
+  describe "Faultline's removed performance pages" do
+    %w[performance performance/HomeController%23index traces/1 traces/1/profile].each do |page|
+      it "redirects #{page} to the error list" do
+        get "/admin/faultline/#{page}"
+
+        expect(response).to redirect_to('/admin/faultline')
+      end
+    end
+  end
+
   describe 'GoodJob' do
     it 'rejects a signed-out visitor' do
       get '/admin/good_job/jobs'

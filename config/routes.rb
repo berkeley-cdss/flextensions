@@ -1,4 +1,8 @@
 Rails.application.routes.draw do
+  # Faultline's performance pages query tables we have dropped (enable_apm is off
+  # in config/initializers/faultline.rb), so send old links to its error list.
+  get "/admin/faultline/performance(/*path)", to: redirect("/admin/faultline"), format: false
+  get "/admin/faultline/traces/*path", to: redirect("/admin/faultline"), format: false
   mount Faultline::Engine, at: "/admin/faultline"
   if Rails.env.development?
     mount LetterOpenerWeb::Engine, at: "/letter_opener"
