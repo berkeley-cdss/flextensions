@@ -358,6 +358,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_000001) do
     t.enum "status", default: "pending", null: false, enum_type: "request_status"
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.datetime "last_action_at"
     t.index ["assignment_id"], name: "index_requests_on_assignment_id"
     t.index ["auto_approved"], name: "index_requests_on_auto_approved"
     t.index ["course_id"], name: "index_requests_on_course_id"
