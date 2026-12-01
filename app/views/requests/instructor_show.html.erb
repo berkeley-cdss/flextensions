@@ -56,6 +56,13 @@
 									<% else %>
 										<span class="badge text-bg-secondary ms-1">before original deadline</span>
 									<% end %>
+									<% if @review.extended? %>
+										<% if @review.submitted_after_current_deadline? %>
+											<span class="badge text-bg-danger ms-1">after extended deadline</span>
+										<% else %>
+											<span class="badge text-bg-secondary ms-1">before extended deadline</span>
+										<% end %>
+									<% end %>
 								<% end %>
 							</p>
 							<div class="row">
@@ -66,6 +73,9 @@
 									<p><strong>Original Late Due Date: </strong><%= @request.assignment.late_due_date&.strftime('%a, %b %-d, %Y %-I:%M%P') || 'N/A' %></p>
 								</div>
 							</div>
+							<% if @review.extended? %>
+								<p><strong>Current Due Date (approved extension): </strong><%= @review.current_due_date.strftime('%a, %b %-d, %Y %-I:%M%P') %></p>
+							<% end %>
 						<% else %>
 							<p>N/A</p>
 						<% end %>
@@ -95,6 +105,8 @@
 							</p>
 						<% end %>
 					</div>
+
+					<%= render "deadline_moved_notice", request: @request, staff: true %>
 
 					<!-- Display Reason for Extension -->
 					<div class="mb-4">
@@ -200,8 +212,8 @@
 			<!-- Display Buttons -->
 			<div class="d-flex justify-content-start mt-4">
 			  <% if @request.status == 'pending' %>
-			    <%= button_to 'Approve', approve_course_request_path(@course, @request), method: :post, class: 'btn btn-success me-3' %>
-			    <%= button_to 'Reject', reject_course_request_path(@course, @request), method: :post, class: 'btn btn-danger me-3' %>
+			    <%= button_to 'Approve', approve_course_request_path(@course, @request), method: :post, class: 'btn btn-success me-3', disabled: !@request.extends_current_deadline? %>
+			    <%= button_to 'Deny', reject_course_request_path(@course, @request), method: :post, class: 'btn btn-danger me-3' %>
 				<%= link_to 'Edit Request', edit_course_request_path(@course, @request), class: "btn btn-secondary me-3" %>
 				<%= link_to 'Back', course_requests_path(@course), class: "btn btn-dark" %>
 			  <% elsif @request.denied? %>
