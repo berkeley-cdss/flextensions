@@ -8,6 +8,7 @@
 require_relative '../../config/simplecov'
 
 require 'cucumber/rails'
+require_relative '../../spec/support/chrome_session_reset'
 require 'rspec/mocks'
 require 'rack_session_access/capybara'
 require 'omniauth'

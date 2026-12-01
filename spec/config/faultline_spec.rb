@@ -68,23 +68,15 @@ RSpec.describe 'Faultline configuration' do # rubocop:disable RSpec/DescribeClas
     end
   end
 
-  describe 'APM' do
-    it 'is disabled' do
-      expect(config.enable_apm).to be false
-    end
+  it 'keeps errors for 90 days' do
+    expect(config.retention_days).to eq(90)
+  end
 
-    it 'does not subscribe its collectors to request notifications' do
-      expect(defined?(Faultline::Apm::Collector)).to be_nil
-    end
-
-    it 'skips the load balancer health check and its own dashboard' do
-      expect(config.resolved_apm_ignore_paths).to include('/status/health_check', '/admin/faultline')
-    end
-
-    it 'still purges stored traces after 30 days and errors after 90' do
-      expect(config.apm_retention_days).to eq(30)
-      expect(config.retention_days).to eq(90)
-    end
+  it 'has APM off, because its tables have been dropped' do
+    expect(config.enable_apm).to be false
+    expect(ActiveRecord::Base.connection.tables).not_to include(
+      'faultline_request_traces', 'faultline_request_profiles'
+    )
   end
 
   # The gem's middleware traces every executed line of every request to be able
