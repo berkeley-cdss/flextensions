@@ -45,4 +45,60 @@ module RequestsHelper
       'Unknown'
     end
   end
+
+  # The flash message after a mass approve/deny. stale_count is how many of the
+  # failures were requests whose date the assignment's deadline has since passed;
+  # nothing else on the page explains those, so the message does.
+  def mass_action_message(action_label, processed_count:, failed_count:, stale_count: 0)
+    processed = "#{pluralize(processed_count, 'request')} #{action_label}"
+    return "#{processed} successfully." if failed_count.zero?
+
+    message = "#{processed}. #{failed_count} failed."
+    return message if stale_count.zero?
+
+    "#{message} #{pluralize(stale_count, 'request')} can't be approved because the requested date " \
+      'is not later than the current due date.'
+  end
+
+  # Staff guidance for a request whose date the assignment's due date has moved
+  # past, or nil when no notice is needed.
+  def deadline_moved_staff_message(request)
+    return unless deadline_moved_notice?(request)
+
+    if request.status == 'approved'
+      "#{deadline_moved_intro} this extension no longer adds any time. #{lms_display_name(request)} may still be " \
+        "using this earlier date for this student. Please check the student's date in #{lms_display_name(request)} " \
+        "and remove the extension there if it isn't needed."
+    else
+      "#{deadline_moved_intro} this request can't be approved. Edit it to choose a later date, or deny it."
+    end
+  end
+
+  # Student guidance for a request whose date the assignment's due date has
+  # moved past, or nil when no notice is needed.
+  def deadline_moved_student_message(request)
+    return unless deadline_moved_notice?(request)
+
+    if request.status == 'approved'
+      "#{deadline_moved_intro} this extension no longer adds any time. #{lms_display_name(request)} may still be " \
+        "using this earlier date for you. Please contact your course staff if it hasn't been updated."
+    else
+      "#{deadline_moved_intro} this request can't be approved. Edit it to choose a later date."
+    end
+  end
+
+  private
+
+  def deadline_moved_notice?(request)
+    !request.extends_current_deadline? && request.status != 'denied'
+  end
+
+  def deadline_moved_intro
+    "This date is no longer later than the assignment's current due date, so"
+  end
+
+  # The name of the LMS this request's assignment comes from, e.g. "Canvas".
+  def lms_display_name(request)
+    request.assignment&.course_to_lms&.lms&.lms_name.presence || 'Canvas or Gradescope'
+  end
 end

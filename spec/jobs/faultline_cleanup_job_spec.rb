@@ -4,14 +4,6 @@ RSpec::Matchers.define_negated_matcher :not_change, :change
 
 RSpec.describe FaultlineCleanupJob do
   let(:error_retention) { Faultline.configuration.retention_days.days }
-  let(:apm_retention) { Faultline.configuration.apm_retention_days.days }
-
-  def create_trace(created_at)
-    Faultline::RequestTrace.create!(
-      endpoint: 'CoursesController#index', http_method: 'GET', path: '/courses',
-      status: 200, duration_ms: 12.5, created_at: created_at
-    )
-  end
 
   def create_group(last_seen_at:, status: 'unresolved')
     Faultline::ErrorGroup.create!(
@@ -26,20 +18,6 @@ RSpec.describe FaultlineCleanupJob do
     )
     occurrence.error_contexts.create!(key: 'canvas_uid', value: '123') if context
     occurrence
-  end
-
-  describe 'APM traces' do
-    it 'deletes traces and their profiles older than apm_retention_days' do
-      stale = create_trace(apm_retention.ago - 1.day)
-      Faultline::RequestProfile.create!(request_trace: stale, profile_data: '{}', samples: 0)
-      fresh = create_trace(apm_retention.ago + 1.day)
-      kept = Faultline::RequestProfile.create!(request_trace: fresh, profile_data: '{}', samples: 0)
-
-      expect(described_class.perform_now[:traces]).to eq(1)
-
-      expect(Faultline::RequestTrace.pluck(:id)).to eq([ fresh.id ])
-      expect(Faultline::RequestProfile.pluck(:id)).to eq([ kept.id ])
-    end
   end
 
   describe 'error occurrences' do
@@ -98,12 +76,10 @@ RSpec.describe FaultlineCleanupJob do
   end
 
   it 'is a no-op when nothing has aged out' do
-    create_trace(1.hour.ago)
     create_occurrence(create_group(last_seen_at: 1.hour.ago), 1.hour.ago)
 
     expect { described_class.perform_now }
-      .to not_change(Faultline::RequestTrace, :count)
-      .and not_change(Faultline::ErrorOccurrence, :count)
+      .to not_change(Faultline::ErrorOccurrence, :count)
       .and not_change(Faultline::ErrorGroup, :count)
   end
 end

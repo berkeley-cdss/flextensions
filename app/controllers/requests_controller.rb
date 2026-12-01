@@ -26,7 +26,7 @@ class RequestsController < ApplicationController
 
   def show
     @assignment = @request.assignment
-    @number_of_days = @request.calculate_days_difference if @request.requested_due_date.present? && @assignment&.due_date.present?
+    @number_of_days = @request.extension_days
     if @course.staff_user?(current_user)
       @review = RequestReviewPresenter.new(@request)
       @student_enrollment = @review.enrollment
@@ -327,13 +327,8 @@ class RequestsController < ApplicationController
     processed_count = processed_ids.size
     failed_count = failed_ids.size
     action_label = action == :approve ? 'approved' : 'denied'
-    message =
-      if failed_count.zero?
-        "#{processed_count} request#{'s' unless processed_count == 1} #{action_label} successfully."
-      else
-        "#{processed_count} request#{'s' unless processed_count == 1} #{action_label}. "\
-          "#{failed_count} failed."
-      end
+    stale_count = requests.count { |request| failed_ids.include?(request.id) && !request.extends_current_deadline? }
+    message = helpers.mass_action_message(action_label, processed_count:, failed_count:, stale_count:)
 
     render_mass_action_response(
       success: processed_count.positive?,

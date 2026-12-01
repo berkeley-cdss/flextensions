@@ -1,37 +1,21 @@
-# Enforces Faultline's two retention settings, neither of which the gem
-# enforces on its own (config/initializers/faultline.rb):
-#
-#   * apm_retention_days -- request traces and the CPU profiles attached to
-#     them. The gem ships `rake faultline:apm:cleanup` for this; the job calls
-#     the same model methods.
-#   * retention_days -- error occurrences and their context rows. The gem only
-#     stores this number and leaves the deletion to "a cron job or Sidekiq
-#     scheduler", so it is done here.
+# Enforces Faultline's retention_days setting (config/initializers/faultline.rb)
+# by deleting old error occurrences and their context rows. The gem only stores
+# the number and leaves the deletion to "a cron job or Sidekiq scheduler".
 #
 # GoodJob's cron runs this nightly (config.good_job.cron in
-# config/application.rb). Without it both sets of tables grow without bound.
+# config/application.rb). Without it the tables grow without bound.
 class FaultlineCleanupJob < ApplicationJob
   queue_as :default
 
   def perform
-    traces = cleanup_apm
     occurrences = cleanup_errors
 
-    Rails.logger.info(
-      "[Faultline] Cleanup removed #{traces} APM traces and #{occurrences} error occurrences"
-    )
+    Rails.logger.info("[Faultline] Cleanup removed #{occurrences} error occurrences")
 
-    { traces: traces, occurrences: occurrences }
+    { occurrences: occurrences }
   end
 
   private
-
-  def cleanup_apm
-    return 0 unless Faultline::RequestTrace.table_exists?
-
-    Faultline::RequestProfile.cleanup! if Faultline::RequestProfile.table_exists?
-    Faultline::RequestTrace.cleanup!
-  end
 
   # Occurrences are deleted with delete_all, which skips ActiveRecord
   # callbacks, so the context rows (no ON DELETE CASCADE) are removed first
