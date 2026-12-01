@@ -55,11 +55,12 @@ Faultline.configure do |config|
   #
   # This lambda is instance_exec'd inside Faultline's own controller, which does
   # not have the app's `current_user` helper, so we resolve the user the same way
-  # ApplicationController#current_user does (User.find_by(canvas_uid:
-  # session[:user_id])) and then require `admin?`.
+  # ApplicationController#session_user does and then require `admin?`. As there,
+  # a blank session must never reach the query: `find_by(canvas_uid: nil)`
+  # matches an account whose canvas_uid is null, not "nobody".
   config.authenticate_with = lambda { |request|
-    user = User.find_by(canvas_uid: request.session[:user_id])
-    !!user&.admin?
+    canvas_uid = request.session[:user_id]
+    canvas_uid.present? && !!User.find_by(canvas_uid: canvas_uid)&.admin?
   }
 
   # Optional: Additional authorization after authentication
@@ -239,7 +240,7 @@ Faultline.configure do |config|
   #
   # An unhandled request exception reaches Faultline twice. The Rack middleware
   # (enable_middleware above, innermost in the stack) sees it first and records
-  # the request, the signed-in user and the captured locals. It then re-raises,
+  # the request and the signed-in user. It then re-raises,
   # and ActionDispatch::Executor at the top of the stack reports the very same
   # exception to Rails.error with source "application.action_dispatch", which
   # the error subscriber would turn into a second occurrence with no user and
@@ -270,45 +271,29 @@ Faultline.configure do |config|
   # Application Performance Monitoring (APM)
   # =============================================================================
 
-  # Enable basic APM to track request performance metrics.
-  # Captures response times, database queries, and throughput per endpoint.
-  # The dashboard lives at /admin/faultline/performance.
-  config.enable_apm = true
-
-  # Sample rate (0.0 to 1.0, 1.0 = every request). Each sampled request costs
-  # an extra INSERT (plus span JSON) after the response is sent, so we trace
-  # 30% of requests: enough to get meaningful p95s per endpoint without
-  # tripling the write load on a small database.
-  config.apm_sample_rate = 0.3
-
-  # Paths to ignore for APM (defaults to middleware_ignore_paths if nil).
-  # Faultline's own routes are always ignored; the load balancer polls
-  # /status/health_check constantly and would swamp the traces.
-  config.apm_ignore_paths = ["/assets", "/status/health_check", "/admin/faultline"]
-
-  # How long to keep APM traces (and their profiles) in days. Enforced by
-  # FaultlineCleanupJob, which GoodJob's cron runs nightly (see
-  # config.good_job.cron in config/application.rb). `rake faultline:apm:cleanup`
-  # does the APM half of that by hand.
-  config.apm_retention_days = 30
-
-  # --- Span Collection (Waterfall Visualization) ---
-  # Capture detailed spans for SQL, HTTP, Redis, and view rendering.
-  # When enabled, traces include a waterfall timeline showing each operation.
-  # config.apm_capture_spans = true  # default: true when APM enabled
-
-  # --- CPU Profiling (Flame Graphs) ---
-  # Enable sampling-based profiling using stackprof for flame graph visualization.
-  # Requires: gem 'stackprof' in your Gemfile
-  # config.apm_enable_profiling = false  # disabled by default
-
-  # Profile only a sample of requests to minimize overhead (0.0 to 1.0)
-  # config.apm_profile_sample_rate = 0.1  # 10% of requests
-
-  # Profiler sampling interval in microseconds (default: 1000 = 1ms)
-  # Lower values = more detailed profiles but higher overhead
-  # config.apm_profile_interval = 1000
-
-  # Profile mode: :cpu (CPU time), :wall (wall clock), or :object (allocations)
-  # config.apm_profile_mode = :cpu
+  # Off, and its tables (faultline_request_traces and faultline_request_profiles)
+  # have been dropped. Turning it back on means recreating them first: see
+  # db/migrate/20261130000001_drop_faultline_apm_tables.rb. Also restore trace
+  # cleanup to FaultlineCleanupJob, or the tables grow without bound, and remove
+  # the performance and traces redirects in config/routes.rb.
+  config.enable_apm = false
 end
+
+# Faultline's middleware wraps every request, including ignored paths, in a
+# TracePoint that fires on each line of Ruby so it can save local variables when
+# something raises. That slows every request, and the saved variables bypass
+# config.filter_parameters. The gem has no setting for it, and turning off
+# enable_middleware would also stop unhandled request errors being recorded
+# (see before_track above), so skip only the tracing. New occurrences have no
+# local variables; everything else the middleware records is unchanged.
+#
+# This overrides a private method: spec/requests/faultline_tracing_spec.rb fails
+# if a Faultline update stops it from applying.
+module FaultlineWithoutTracing
+  private
+
+  def with_local_variable_capture
+    yield
+  end
+end
+Faultline::Middleware.prepend(FaultlineWithoutTracing)

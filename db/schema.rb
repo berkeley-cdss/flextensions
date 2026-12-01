@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_09_15_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -213,33 +213,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_15_000001) do
     t.index ["user_type", "user_id"], name: "index_faultline_error_occurrences_on_user_type_and_user_id"
   end
 
-  create_table "faultline_request_profiles", force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.float "interval_ms"
-    t.string "mode", default: "cpu"
-    t.text "profile_data", null: false
-    t.bigint "request_trace_id", null: false
-    t.integer "samples", default: 0
-    t.index ["request_trace_id"], name: "index_faultline_request_profiles_on_request_trace_id"
-  end
-
-  create_table "faultline_request_traces", force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.integer "db_query_count", default: 0
-    t.float "db_runtime_ms"
-    t.float "duration_ms"
-    t.string "endpoint", null: false
-    t.boolean "has_profile", default: false
-    t.string "http_method", null: false
-    t.string "path"
-    t.json "spans"
-    t.integer "status"
-    t.float "view_runtime_ms"
-    t.index ["created_at"], name: "index_faultline_request_traces_on_created_at"
-    t.index ["endpoint", "created_at"], name: "index_faultline_request_traces_on_endpoint_and_created_at"
-    t.index ["endpoint"], name: "index_faultline_request_traces_on_endpoint"
-  end
-
   create_table "form_settings", force: :cascade do |t|
     t.bigint "course_id", null: false
     t.datetime "created_at", null: false
@@ -413,7 +386,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_15_000001) do
   add_foreign_key "enrollments", "users"
   add_foreign_key "faultline_error_contexts", "faultline_error_occurrences", column: "error_occurrence_id"
   add_foreign_key "faultline_error_occurrences", "faultline_error_groups", column: "error_group_id"
-  add_foreign_key "faultline_request_profiles", "faultline_request_traces", column: "request_trace_id", on_delete: :cascade
   add_foreign_key "form_settings", "courses"
   add_foreign_key "lms_credentials", "lmss"
   add_foreign_key "lms_credentials", "users"

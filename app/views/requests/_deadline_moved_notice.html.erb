@@ -1,0 +1,5 @@
+<%# Explains a request whose date is no longer later than the assignment's due date. %>
+<% message = staff ? deadline_moved_staff_message(request) : deadline_moved_student_message(request) %>
+<% if message %>
+	<div class="alert alert-warning small" role="status"><%= message %></div>
+<% end %>
