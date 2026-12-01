@@ -607,4 +607,8 @@ class Request < ApplicationRecord
     success = SlackNotifier.notify(slack_message, course.course_settings.slack_webhook_url)
     Rails.logger.error "Failed to send Slack notification for request #{id} in course #{course.id}. Please check your webhook URL." unless success
   end
+
+  def stamp_last_action_at
+    self.last_action_at = Time.current unless will_save_change_to_last_action_at?
+  end
 end
