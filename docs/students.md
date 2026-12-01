@@ -72,7 +72,7 @@ To request an extension:
    - Status of the request:
      - **Pending**
      - **Approved**
-     - **Rejected**
+     - **Denied**
 
 3. Click the **View** button in the Actions column to open the full request details, or **Edit** to update your request.
 
@@ -93,7 +93,7 @@ If your request is still in **Pending** status:
 
 - Click **Back** to return to the list of requests without making changes
 
-> If your request has been **Approved** or **Rejected**, the **Edit** and **Cancel** buttons will no longer appear.
+> If your request has been **Approved** or **Denied**, the **Edit** and **Cancel** buttons will no longer appear.
 
 ---
 
