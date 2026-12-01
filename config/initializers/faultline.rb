@@ -270,10 +270,14 @@ Faultline.configure do |config|
   # Application Performance Monitoring (APM)
   # =============================================================================
 
-  # Enable basic APM to track request performance metrics.
-  # Captures response times, database queries, and throughput per endpoint.
-  # The dashboard lives at /admin/faultline/performance.
-  config.enable_apm = true
+  # APM is OFF. When enabled it subscribes to every SQL query, view render and
+  # outbound HTTP call to build per-request spans, then writes a trace row
+  # (plus span JSON) for each sampled request -- extra allocation and an
+  # extra INSERT on the request path of a small instance. Error tracking does
+  # not depend on it; only the dashboard at /admin/faultline/performance stops
+  # receiving new data. The settings below only take effect if this is turned
+  # back on; FaultlineCleanupJob still purges the traces already stored.
+  config.enable_apm = false
 
   # Sample rate (0.0 to 1.0, 1.0 = every request). Each sampled request costs
   # an extra INSERT (plus span JSON) after the response is sent, so we trace
@@ -312,3 +316,39 @@ Faultline.configure do |config|
   # Profile mode: :cpu (CPU time), :wall (wall clock), or :object (allocations)
   # config.apm_profile_mode = :cpu
 end
+
+# =============================================================================
+# No TracePoints: local-variable capture is disabled
+# =============================================================================
+#
+# Faultline's middleware wraps every request in two TracePoints so it can show
+# "local variables" on an error occurrence: a :raise tracer, and a :line
+# tracer that fires on *every line of Ruby the request executes* and allocates
+# a Binding each time app code runs. The gem has no setting to turn them off.
+#
+# The :line tracer flips the VM into tracing mode for the whole request, which
+# discards YJIT's compiled code, so the app runs in the interpreter with a
+# hook on every line. Measured locally on Ruby 4.0 with 2 Puma workers, the
+# same 3,000 requests took 181s with the tracers and 41s without, and YJIT
+# compiled ~4,400 methods instead of ~1,100.
+#
+# So run requests with no tracing at all. Errors are still tracked with their
+# backtrace, request, user and custom context; only the "local variables"
+# panel on an occurrence is empty.
+#
+# This overrides a private method of a gem pinned to a git revision
+# (Gemfile.lock), so the guard makes a rename upstream fail loudly at boot
+# instead of silently bringing the tracers back.
+unless Faultline::Middleware.private_method_defined?(:with_local_variable_capture)
+  raise "Faultline::Middleware internals changed; revisit the tracing override in #{__FILE__}"
+end
+
+Faultline::Middleware.prepend(
+  Module.new do
+    private
+
+    def with_local_variable_capture
+      yield
+    end
+  end
+)

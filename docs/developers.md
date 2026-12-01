@@ -147,9 +147,14 @@ The Faultline cleanup enforces the two retention windows set in
 `config/initializers/faultline.rb`, which the gem records but never acts on:
 error occurrences older than `retention_days` (and the groups they leave empty,
 except ones marked ignored) and APM request traces older than
-`apm_retention_days`. Faultline samples 30% of requests, so the traces table
-would otherwise grow without bound. `bundle exec rake faultline:apm:cleanup`
-does the APM half by hand.
+`apm_retention_days`. APM is currently turned off (`config.enable_apm = false`),
+so no new traces are written; the job still ages out the ones already stored,
+and keeps the table bounded if APM is turned back on.
+`bundle exec rake faultline:apm:cleanup` does the APM half by hand.
+
+Faultline's per-request TracePoints are also disabled in that initializer, so
+error occurrences are recorded without the "local variables" panel. The
+tracers made every request roughly 4x slower and kept YJIT from compiling.
 
 Admins can inspect queues, schedules and past runs at `/admin/good_job`. To send a
 digest by hand (locally, or to backfill after downtime):

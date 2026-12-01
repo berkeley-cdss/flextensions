@@ -69,21 +69,53 @@ RSpec.describe 'Faultline configuration' do # rubocop:disable RSpec/DescribeClas
   end
 
   describe 'APM' do
-    it 'is enabled' do
-      expect(config.enable_apm).to be true
+    it 'is disabled' do
+      expect(config.enable_apm).to be false
     end
 
-    it 'samples 30% of requests' do
-      expect(config.apm_sample_rate).to eq(0.3)
+    it 'does not subscribe its collectors to request notifications' do
+      expect(defined?(Faultline::Apm::Collector)).to be_nil
     end
 
     it 'skips the load balancer health check and its own dashboard' do
       expect(config.resolved_apm_ignore_paths).to include('/status/health_check', '/admin/faultline')
     end
 
-    it 'keeps traces for 30 days and errors for 90' do
+    it 'still purges stored traces after 30 days and errors after 90' do
       expect(config.apm_retention_days).to eq(30)
       expect(config.retention_days).to eq(90)
+    end
+  end
+
+  # The gem's middleware traces every executed line of every request to be able
+  # to show local variables; the initializer turns that off. See the comment
+  # there for what it costs.
+  describe 'request tracing' do
+    let(:env) { Rack::MockRequest.env_for('/courses') }
+    let(:failing_app) do
+      lambda do |_env|
+        course_code = 'CS 61A'
+        raise ArgumentError, "no such course #{course_code}"
+      end
+    end
+
+    before { allow(Faultline).to receive(:track) }
+
+    it 'enables no TracePoint around a request' do
+      allow(TracePoint).to receive(:new).and_call_original
+
+      Faultline::Middleware.new(->(_env) { [ 200, {}, [] ] }).call(env)
+
+      expect(TracePoint).not_to have_received(:new)
+    end
+
+    it 'still tracks an unhandled exception, without local variables' do
+      expect { Faultline::Middleware.new(failing_app).call(env) }.to raise_error(ArgumentError)
+
+      expect(Faultline).to have_received(:track).with(
+        an_instance_of(ArgumentError),
+        hash_including(request: an_instance_of(ActionDispatch::Request), local_variables: nil)
+      )
     end
   end
 end
