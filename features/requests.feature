@@ -79,11 +79,11 @@ Scenario: Teacher sees Request in Requests table
     And I go to the Requests page
     Then I should see "Homework 3"
 
-Scenario: Approve Selected and Reject Selected buttons appear below the requests table
+Scenario: Approve Selected and Deny Selected buttons appear below the requests table
     Given a pending request exists
     And I go to the Requests page
     Then the "Approve Selected" button should appear after the requests table
-    And the "Reject Selected" button should appear after the requests table
+    And the "Deny Selected" button should appear after the requests table
 
 Scenario: Clicking the status of a request navigates to the request page
     Given a pending request exists
