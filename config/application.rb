@@ -91,7 +91,7 @@ module Flextensions
       faultline_cleanup: {
         cron: '30 3 * * * America/Los_Angeles',
         class: 'FaultlineCleanupJob',
-        description: 'Delete Faultline error data and APM traces past their retention windows'
+        description: 'Delete Faultline error data past its retention window'
       }
     }
 
