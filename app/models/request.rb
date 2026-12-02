@@ -217,8 +217,13 @@ class Request < ApplicationRecord
       Rails.logger.warn "Auto-approval for request #{id}: the LMS rejected the approval as staff user #{approval_user.id}; trying the next staff user."
     end
 
-    detail = "Canvas access could not be refreshed for #{unrefreshable.to_sentence}." if unrefreshable.any?
-    flag_auto_approval_breakdown("no staff member's Canvas access is currently working", detail)
+    # Reconnecting Canvas only helps when no one's access could be used at all.
+    # If an attempt got as far as the LMS, approve has already logged what went
+    # wrong, and that error is what staff need to see.
+    if unrefreshable.size == candidates.size
+      flag_auto_approval_breakdown("no staff member's Canvas access is currently working",
+                                   "Canvas access could not be refreshed for #{unrefreshable.to_sentence}.")
+    end
     false
   end
 
@@ -314,7 +319,9 @@ class Request < ApplicationRecord
       return false
     end
 
-    using = " using #{via.name}'s access" if via
+    # Only Canvas acts with a staff member's own access. Gradescope always uses
+    # the service account, whoever via is.
+    using = " using #{via.name}'s access" if via && lms_facade.is_a?(CanvasFacade)
 
     begin
       case lms_facade
@@ -336,8 +343,9 @@ class Request < ApplicationRecord
         dates[:due_date].iso8601,
         dates[:late_due_date]&.iso8601
       )
-      # A facade that returns nothing has not confirmed the extension exists.
-      raise LmsFacade::LmsAPIError, "#{lms_name} did not confirm that the extension was created" if override.nil?
+      # An extension is only confirmed once the LMS has given it an id. Canvas
+      # can answer 2xx with an empty body, which becomes an override with no id.
+      raise LmsFacade::LmsAPIError, "#{lms_name} did not confirm that the extension was created" if override&.id.blank?
     rescue => e
       Rails.logger.error "Error during LMS extension provisioning for request #{id}: #{e.message}"
       Rails.error.report(e, handled: true,
@@ -523,10 +531,6 @@ class Request < ApplicationRecord
   end
 
   private
-
-  def stamp_last_action_at
-    self.last_action_at = Time.current unless will_save_change_to_last_action_at?
-  end
 
   # Moves the request to a new status and logs who did it, as one unit: the
   # status never changes without its log entry. Returns false, leaving the

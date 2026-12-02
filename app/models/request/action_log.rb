@@ -30,6 +30,9 @@ module Request::ActionLog
   # Actions that mean something went wrong and staff need to step in.
   FAILURE_ACTIONS = %w[approval_failed auto_approval_failed].freeze
 
+  # Actions that settle a request, and with it any failure logged before them.
+  DECISION_ACTIONS = %w[approved auto_approved denied canceled].freeze
+
   # One log entry, for display.
   Entry = Struct.new(:action, :at, :actor_name, :message, keyword_init: true) do
     def label
@@ -46,11 +49,18 @@ module Request::ActionLog
     action_log.map { |entry| build_action_log_entry(entry) }
   end
 
-  # The failure staff still need to deal with: the most recent entry, when it
-  # is a failure. A later approval or denial settles the request, so an older
-  # failure further up the log no longer counts.
+  # The failure staff still need to deal with, if there is one. An approved
+  # request has none, whatever its log says: two approval attempts can overlap,
+  # and the one that fails may be logged after the one that succeeded.
+  # Otherwise it is the most recent failure, unless the request was approved or
+  # denied after it. Entries that only explain why a request was not
+  # auto-approved do not hide an earlier failure.
   def unresolved_failure
-    latest = action_log.last
+    return nil unless approvable?
+
+    latest = action_log.reverse_each.find do |entry|
+      FAILURE_ACTIONS.include?(entry['action']) || DECISION_ACTIONS.include?(entry['action'])
+    end
     build_action_log_entry(latest) if latest && FAILURE_ACTIONS.include?(latest['action'])
   end
 
@@ -58,6 +68,10 @@ module Request::ActionLog
   # append happens in the database rather than by writing back the whole array,
   # so an entry added by another process in the meantime is not overwritten,
   # and it skips validations so a failure can always be recorded.
+  #
+  # updated_at is left alone: the entry carries its own time, and the student's
+  # course page picks which request to show by updated_at, so a log-only write
+  # must not move a request ahead of a newer one.
   def log_action(action, message = nil, actor: nil)
     entry = {
       'action' => action.to_s,
@@ -69,7 +83,7 @@ module Request::ActionLog
 
     if persisted?
       self.class.where(id: id).update_all( # rubocop:disable Rails/SkipsModelValidations
-        [ 'action_log = action_log || ?::jsonb, updated_at = ?', [ entry ].to_json, Time.current ]
+        [ 'action_log = action_log || ?::jsonb', [ entry ].to_json ]
       )
       self.action_log += [ entry ]
       clear_attribute_changes([ :action_log ])

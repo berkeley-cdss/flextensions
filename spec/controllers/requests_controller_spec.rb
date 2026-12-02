@@ -1230,6 +1230,57 @@ RSpec.describe RequestsController, type: :controller do
         expect(Request.last.user).to eq(enrolled_student)
       end
 
+      context 'when the student already has a request for the assignment' do
+        let!(:earlier) do
+          Request.create!(course: course, assignment: assignment, user: enrolled_student, status: 'pending',
+                          reason: 'First try', requested_due_date: 5.days.from_now)
+        end
+
+        before { Enrollment.create!(user: enrolled_student, course: course, role: 'student') }
+
+        def file_replacement(reason:)
+          post :create_for_student, params: {
+            course_id: course.id,
+            request: {
+              user_id: enrolled_student.id,
+              assignment_id: assignment.id,
+              reason: reason,
+              requested_due_date: 6.days.from_now.to_date.to_s,
+              due_time: '10:00'
+            }
+          }
+        end
+
+        it 'denies the earlier request once the replacement is saved' do
+          file_replacement(reason: 'Sick')
+
+          replacement = Request.where(user: enrolled_student).order(:id).last
+          expect(replacement).not_to eq(earlier)
+          expect(replacement.status).not_to eq('denied')
+          expect(earlier.reload.status).to eq('denied')
+          expect(earlier.action_log_entries.last.message).to include('Replaced by a new request')
+        end
+
+        it 'leaves the earlier request untouched when the replacement is invalid' do
+          file_replacement(reason: '')
+
+          expect(response).to render_template(:new_for_student)
+          expect(Request.where(user: enrolled_student)).to contain_exactly(earlier)
+          expect(earlier.reload.status).to eq('pending')
+          expect(earlier.action_log).to be_empty
+        end
+
+        it 'saves nothing when the earlier request cannot be denied' do
+          allow_any_instance_of(Request).to receive(:supersede).and_return(false) # rubocop:disable RSpec/AnyInstance
+
+          file_replacement(reason: 'Sick')
+
+          expect(response).to render_template(:new_for_student)
+          expect(Request.where(user: enrolled_student)).to contain_exactly(earlier)
+          expect(earlier.reload.status).to eq('pending')
+        end
+      end
+
       it 'treats an assignment from another course as an invalid request' do
         Enrollment.create!(user: enrolled_student, course: course, role: 'student')
 

@@ -11,6 +11,13 @@
   In the past <%= @period_label %> <%= @auto_approved_count %> <%= 'request'.pluralize(@auto_approved_count) %> <%= @auto_approved_count == 1 ? 'has' : 'have' %> been auto approved.
 </p>
 
+<% if @failed_count.positive? %>
+  <p>
+    <strong><%= pluralize(@failed_count, 'pending request') %> could not be approved</strong>
+    and <%= @failed_count == 1 ? 'needs' : 'need' %> your attention.
+  </p>
+<% end %>
+
 <p>Here are the individual pending requests:</p>
 <ul>
   <% @listed_requests.each do |request| %>

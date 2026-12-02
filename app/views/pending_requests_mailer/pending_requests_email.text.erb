@@ -5,6 +5,10 @@ You have <%= @pending_requests.size %> pending extension <%= 'request'.pluralize
 Please review them on the requests page: <%= @course.requests_link %>
 In the past <%= @period_label %> <%= @auto_approved_count %> <%= 'request'.pluralize(@auto_approved_count) %> <%= @auto_approved_count == 1 ? 'has' : 'have' %> been auto approved.
 
+<% if @failed_count.positive? -%>
+<%= pluralize(@failed_count, 'pending request') %> could not be approved and <%= @failed_count == 1 ? 'needs' : 'need' %> your attention.
+
+<% end -%>
 Here are the individual pending requests:
 <% @listed_requests.each do |request| -%>
 * <%= request.user.name.presence || 'Unknown student' %>, <%= request.assignment.name %>, <%= pluralize(request.extension_days.to_i, 'day') %>: <%= request.request_link %>

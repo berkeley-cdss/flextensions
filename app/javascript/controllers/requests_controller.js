@@ -179,11 +179,9 @@ export default class extends Controller {
 
     _handleMassSuccess(data) {
         const processedIds = Array.isArray(data.processed_ids) ? data.processed_ids : [];
+        const rows = this._rowsByRequestId();
         processedIds.forEach((id) => {
-            const checkbox = this.rowCheckboxTargets.find((cb) => Number(cb.dataset.requestId) === Number(id));
-            if (!checkbox) return;
-
-            const tr = checkbox.closest('tr');
+            const tr = rows.get(Number(id));
             if (!tr) return;
             this._applyRowOutcome(tr, data.new_status);
         });
@@ -197,11 +195,30 @@ export default class extends Controller {
 
     // failures maps request id => why the attempt on that request failed.
     _flagMassFailures(failures) {
+        const rows = this._rowsByRequestId();
         Object.entries(failures || {}).forEach(([id, message]) => {
             if (!message) return;
-            const checkbox = this.rowCheckboxTargets.find((cb) => Number(cb.dataset.requestId) === Number(id));
-            if (checkbox) this._flagRowFailure(checkbox.closest('tr'), message);
+            const tr = rows.get(Number(id));
+            if (tr) this._flagRowFailure(tr, message);
         });
+    }
+
+    // Every row in the table keyed by request id, including rows on other
+    // DataTables pages, which are not in the document (so not Stimulus
+    // targets). Staff can change pages while a batch action is waiting on the
+    // LMS, and the rows they started from still need updating.
+    _rowsByRequestId() {
+        const rows = new Map();
+        const add = (tr) => {
+            if (tr && tr.dataset.requestId) rows.set(Number(tr.dataset.requestId), tr);
+        };
+
+        if (this.table) {
+            this.table.rows().nodes().toArray().forEach(add);
+        } else {
+            this.rowCheckboxTargets.forEach((checkbox) => add(checkbox.closest('tr')));
+        }
+        return rows;
     }
 
     // Marks a row whose approval just failed, the same way the server renders

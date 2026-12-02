@@ -75,9 +75,7 @@ class RequestsController < ApplicationController
     @request = @course.requests.new(request_params.merge(user: student))
     return render_new_for_student_error unless assignment_in_course?(@request.assignment_id)
 
-    reject_other_student_requests(student, @request.assignment_id)
-
-    if @request.save
+    if save_replacing_other_requests(student)
       handle_successful_student_request(student)
     else
       render_new_for_student_error
@@ -273,10 +271,28 @@ class RequestsController < ApplicationController
     false
   end
 
-  def reject_other_student_requests(student, assignment_id)
-    @course.requests.where(user_id: student.id, assignment_id: assignment_id).where.not(status: 'denied').find_each do |req|
-      req.supersede(current_user)
+  # Saves the request staff are filing for a student and denies the student's
+  # earlier requests for the same assignment, as one unit: if the new request
+  # is invalid, or an earlier one cannot be denied, nothing changes.
+  def save_replacing_other_requests(student)
+    earlier = @course.requests.where(user_id: student.id, assignment_id: @request.assignment_id)
+                     .where.not(status: 'denied').to_a
+    attributes = @request.attributes
+
+    saved = Request.transaction do
+      next true if @request.save && earlier.all? { |req| req.supersede(current_user) }
+
+      raise ActiveRecord::Rollback
     end
+    return true if saved
+
+    # A rolled-back save leaves the object looking persisted; hand the form a
+    # fresh, unsaved copy with the same values and errors.
+    errors = @request.errors
+    @request = @course.requests.new(attributes)
+    errors.each { |error| @request.errors.add(error.attribute, error.message) }
+    @request.errors.add(:base, 'An earlier request for this assignment could not be replaced.') if @request.errors.empty?
+    false
   end
 
   def handle_successful_student_request(student)

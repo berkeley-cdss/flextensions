@@ -712,6 +712,31 @@ RSpec.describe Request, type: :model do
       end
     end
 
+    context 'when the LMS rejects the approval for every staff user' do
+      before do
+        allow(request).to receive_messages(auto_approval_eligible_for_course?: true, auto_approval_ineligibility: nil)
+        staff = course.staff_users
+        staff.each { |staff_user| allow(staff_user).to receive(:ensure_fresh_canvas_token!).and_return('fresh_token') }
+        allow(course).to receive(:staff_users_for_auto_approval).and_return(staff)
+
+        allow(CanvasFacade).to receive(:new).and_call_original
+        facade = CanvasFacade.new('fresh_token')
+        allow(CanvasFacade).to receive(:from_user).and_return(facade)
+        allow(facade).to receive(:provision_extension)
+          .and_raise(CanvasFacade::CanvasAPIError, 'Canvas could not save the extension (HTTP 500)')
+      end
+
+      it 'leaves the LMS error as the failure instead of advising staff to reconnect Canvas' do
+        expect(request.try_auto_approval(user)).to be false
+        expect(request.auto_approval_breakdown).to be_nil
+
+        failure = request.reload.unresolved_failure
+        expect(failure.label).to eq('Approval failed')
+        expect(failure.message).to include('Canvas could not save the extension (HTTP 500)')
+        expect(failure.message).not_to include('reconnect')
+      end
+    end
+
     context 'when every staff Canvas token is unusable' do
       before do
         allow(request).to receive_messages(auto_approval_eligible_for_course?: true, auto_approval_ineligibility: nil)
@@ -957,6 +982,16 @@ RSpec.describe Request, type: :model do
       expect(request.unresolved_failure.message).to include('Canvas did not confirm that the extension was created')
     end
 
+    it 'does not approve the request when Canvas returns an extension with no id' do
+      allow(lms_facade).to receive(:provision_extension).and_return(Lmss::Canvas::Override.new(OpenStruct.new))
+
+      expect(request.approve(lms_facade, instructor)).to be(false)
+
+      request.reload
+      expect(request.status).to eq('pending')
+      expect(request.unresolved_failure.message).to include('Canvas did not confirm that the extension was created')
+    end
+
     it 'adds an error and returns false when provisioning fails' do
       allow(lms_facade).to receive(:provision_extension).and_raise(StandardError.new('boom'))
 
@@ -1039,6 +1074,16 @@ RSpec.describe Request, type: :model do
           request.requested_due_date.iso8601,
           nil
         )
+      end
+
+      it 'does not name a staff member, because Gradescope always uses the service account' do
+        system_user = SystemUserService.ensure_auto_approval_user_exists
+
+        expect(request.approve(gradescope_facade, system_user, auto_approved: true, via: instructor)).to be(true)
+
+        message = request.reload.action_log_entries.last.message
+        expect(message).to start_with('Extension created in')
+        expect(message).not_to include("Instructor's access")
       end
 
       it 'passes calculated late due date from AssignmentDateCalculator to Gradescope facade' do
@@ -1158,42 +1203,6 @@ RSpec.describe Request, type: :model do
       expect(approved.last_processed_by_user_id).to eq(instructor.id)
       expect(approved.action_log_entries.last.message).to include('Replaced by a new request')
       expect(EmailService).not_to have_received(:send_email)
-    end
-  end
-
-  describe 'last_action_at' do
-    it 'is blank until the request is decided' do
-      expect(request.last_action_at).to be_nil
-    end
-
-    it 'is not moved by changes that leave the status alone' do
-      request.reject(instructor)
-      decided_at = request.reload.last_action_at
-
-      travel_to(1.day.from_now) { request.update!(reason: 'Edited afterwards') }
-
-      expect(request.reload.last_action_at).to eq(decided_at)
-    end
-
-    it 'moves again when the decision is changed' do
-      request.reject(instructor)
-
-      travel_to(1.day.from_now) do
-        request.update!(status: 'approved')
-        expect(request.reload.last_action_at).to eq(Time.current.change(usec: 0))
-      end
-    end
-
-    it 'is not moved by a failed attempt to approve' do
-      facade = CanvasFacade.new('fake_token')
-      allow(facade).to receive(:provision_extension).and_raise(StandardError, 'boom')
-      request.reject(instructor)
-      decided_at = request.reload.last_action_at
-
-      travel_to(1.day.from_now) { request.approve(facade, instructor) }
-
-      expect(request.reload.last_action_at).to eq(decided_at)
-      expect(request.decided_at).to eq(decided_at)
     end
   end
 

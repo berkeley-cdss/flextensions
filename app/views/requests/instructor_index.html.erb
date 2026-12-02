@@ -50,7 +50,7 @@
             </thead>
             <tbody>
               <% @requests.each do |request| %>
-                <tr>
+                <tr data-request-id="<%= request.id %>">
                   <td>
                     <% if request.status == 'pending' %>
                       <div class="form-check form-switch mx-auto" style="width: 45px;">

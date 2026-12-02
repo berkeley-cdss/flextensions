@@ -93,6 +93,29 @@ RSpec.describe PendingRequestsMailer do
       end
     end
 
+    it 'counts failed approvals among requests past the cap on the list' do
+      stub_const('PendingRequestsMailer::MAX_LISTED_REQUESTS', 1)
+      listed = create_pending_request(name: 'Alice', uid: 'mailer_stu_1')
+      unlisted = create_pending_request(name: 'Bob', uid: 'mailer_stu_2')
+      unlisted.log_action(:approval_failed, 'HTTP 500')
+
+      mail = build_mail([ listed, unlisted ])
+
+      [ mail.html_part, mail.text_part ].each do |part|
+        body = part.body.decoded
+        expect(body).not_to include('Bob')
+        expect(body).to include('1 pending request')
+        expect(body).to include('could not be approved')
+      end
+    end
+
+    it 'says nothing about failed approvals when there are none' do
+      mail = build_mail([ create_pending_request(name: 'Alice', uid: 'mailer_stu_1') ])
+
+      expect(mail.html_part.body.decoded).not_to include('could not be approved')
+      expect(mail.text_part.body.decoded).not_to include('could not be approved')
+    end
+
     it 'caps the per-request list and links to the requests page for the rest' do
       stub_const('PendingRequestsMailer::MAX_LISTED_REQUESTS', 2)
       requests = 3.times.map { |i| create_pending_request(name: "Student #{i}", uid: "mailer_stu_#{i}") }

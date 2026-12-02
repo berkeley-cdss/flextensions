@@ -35,6 +35,12 @@ RSpec.describe Request::ActionLog do
       expect(request.reload.action_log_entries.map(&:message)).to eq(%w[first second])
     end
 
+    it 'does not move updated_at, which decides the request a student is shown' do
+      request.update_column(:updated_at, 2.days.ago) # rubocop:disable Rails/SkipsModelValidations
+
+      expect { request.log_action(:approval_failed, 'Canvas said no') }.not_to(change { request.reload.updated_at })
+    end
+
     it 'does not leave the record dirty' do
       request.log_action(:denied)
 
@@ -106,6 +112,29 @@ RSpec.describe Request::ActionLog do
       request.log_action(:approved)
 
       expect(request.unresolved_failure).to be_nil
+    end
+
+    it 'is not hidden by a later note about why the request was not auto-approved' do
+      request.log_action(:approval_failed, 'Canvas said no')
+      request.log_action(:auto_approval_skipped, 'too many days')
+
+      expect(request.unresolved_failure.message).to eq('Canvas said no')
+    end
+
+    it 'is nil for an approved request, even when an overlapping attempt failed afterwards' do
+      request.log_action(:approved)
+      request.update!(status: 'approved')
+      request.log_action(:approval_failed, 'Canvas said no')
+
+      expect(request.unresolved_failure).to be_nil
+    end
+
+    it 'covers a denied request that staff then failed to approve' do
+      request.log_action(:denied)
+      request.update!(status: 'denied')
+      request.log_action(:approval_failed, 'Canvas said no')
+
+      expect(request.unresolved_failure.message).to eq('Canvas said no')
     end
   end
 end
