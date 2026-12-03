@@ -126,6 +126,7 @@ export default class extends Controller {
                 this._dispatchFlash('notice', data.message);
             } else {
                 allBtns.forEach((btn) => { btn.disabled = false; });
+                if (data.failure) this._flagRowFailure(button.closest('tr'), data.failure);
                 this._dispatchFlash('alert', data.message || 'An error occurred.');
             }
         } catch {
@@ -158,6 +159,7 @@ export default class extends Controller {
             } else {
                 this._dispatchFlash('alert', data.message || 'An error occurred.');
             }
+            this._flagMassFailures(data.failures);
         } catch {
             this._dispatchFlash('alert', 'Network error. Please try again.');
         } finally {
@@ -177,11 +179,9 @@ export default class extends Controller {
 
     _handleMassSuccess(data) {
         const processedIds = Array.isArray(data.processed_ids) ? data.processed_ids : [];
+        const rows = this._rowsByRequestId();
         processedIds.forEach((id) => {
-            const checkbox = this.rowCheckboxTargets.find((cb) => Number(cb.dataset.requestId) === Number(id));
-            if (!checkbox) return;
-
-            const tr = checkbox.closest('tr');
+            const tr = rows.get(Number(id));
             if (!tr) return;
             this._applyRowOutcome(tr, data.new_status);
         });
@@ -191,6 +191,55 @@ export default class extends Controller {
         }
 
         this._updatePendingCount(data.pending_count);
+    }
+
+    // failures maps request id => why the attempt on that request failed.
+    _flagMassFailures(failures) {
+        const rows = this._rowsByRequestId();
+        Object.entries(failures || {}).forEach(([id, message]) => {
+            if (!message) return;
+            const tr = rows.get(Number(id));
+            if (tr) this._flagRowFailure(tr, message);
+        });
+    }
+
+    // Every row in the table keyed by request id, including rows on other
+    // DataTables pages, which are not in the document (so not Stimulus
+    // targets). Staff can change pages while a batch action is waiting on the
+    // LMS, and the rows they started from still need updating.
+    _rowsByRequestId() {
+        const rows = new Map();
+        const add = (tr) => {
+            if (tr && tr.dataset.requestId) rows.set(Number(tr.dataset.requestId), tr);
+        };
+
+        if (this.table) {
+            this.table.rows().nodes().toArray().forEach(add);
+        } else {
+            this.rowCheckboxTargets.forEach((checkbox) => add(checkbox.closest('tr')));
+        }
+        return rows;
+    }
+
+    // Marks a row whose approval just failed, the same way the server renders
+    // it on the next page load (see failure_badge in RequestsHelper). The
+    // failure itself is already saved in the request's action log.
+    _flagRowFailure(tr, message) {
+        const statusTd = tr && tr.querySelector('td[data-export]');
+        if (!statusTd) return;
+
+        let badge = statusTd.querySelector('[data-failure-badge]');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'badge text-bg-warning';
+            badge.dataset.failureBadge = 'true';
+            const container = statusTd.querySelector('a') || statusTd;
+            container.append(' ', badge);
+        }
+        badge.innerHTML = '<i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Approval failed';
+        badge.title = message;
+        statusTd.setAttribute('data-export', `Pending (Approval failed: ${message})`);
+        if (this.table) this.table.row(tr).invalidate();
     }
 
     _applyRowOutcome(tr, newStatus) {

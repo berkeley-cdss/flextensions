@@ -316,8 +316,10 @@ describe GradescopeFacade do
       props = students_data.to_json
       "<html><div data-react-class=\"AddExtension\" data-react-props='#{props}' /></html>"
     end
+    let(:late_due_date) { '2026-01-05T23:59:59Z' }
     let(:created_override) do
-      instance_double(Lmss::Gradescope::Override, student_id: student_id, id: 123)
+      instance_double(Lmss::Gradescope::Override, student_id: student_id, id: 123,
+                                                  override_due_date: new_due_date, override_late_due_date: late_due_date)
     end
 
     before do
@@ -362,7 +364,6 @@ describe GradescopeFacade do
       end
 
       it 'posts extension with hard_due_date when late due date is provided' do
-        late_due_date = '2026-01-05T23:59:59Z'
         expected_payload = {
           'override' => {
             'user_id' => student_id,
@@ -394,6 +395,37 @@ describe GradescopeFacade do
       it 'returns the created override' do
         result = facade.provision_extension(course_id, student_email, assignment_id, new_due_date)
         expect(result).to eq(created_override)
+      end
+
+      it 'accepts the same moment written in another time zone' do
+        allow(created_override).to receive(:override_due_date).and_return(Time.zone.parse(new_due_date).in_time_zone('America/Los_Angeles').iso8601)
+
+        expect(facade.provision_extension(course_id, student_email, assignment_id, new_due_date)).to eq(created_override)
+      end
+    end
+
+    # The read-back finds the student's extension by student, so an extension
+    # they already had would otherwise pass for the one just submitted.
+    context 'when Gradescope still shows an earlier extension' do
+      before do
+        allow(mock_client).to receive_messages(get: html_with_students, extract_react_props: students_data, post: nil)
+        allow(facade).to receive(:get_existing_student_override).and_return(created_override)
+      end
+
+      it 'raises when the due date is not the one submitted' do
+        allow(created_override).to receive(:override_due_date).and_return('2025-12-01T23:59:59Z')
+
+        expect do
+          facade.provision_extension(course_id, student_email, assignment_id, new_due_date)
+        end.to raise_error(GradescopeFacade::GradescopeAPIError, /still shows different dates/)
+      end
+
+      it 'raises when the late due date is not the one submitted' do
+        allow(created_override).to receive(:override_late_due_date).and_return(nil)
+
+        expect do
+          facade.provision_extension(course_id, student_email, assignment_id, new_due_date, late_due_date)
+        end.to raise_error(GradescopeFacade::GradescopeAPIError, /still shows different dates/)
       end
     end
 
