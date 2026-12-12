@@ -11,12 +11,22 @@
   In the past <%= @period_label %> <%= @auto_approved_count %> <%= 'request'.pluralize(@auto_approved_count) %> <%= @auto_approved_count == 1 ? 'has' : 'have' %> been auto approved.
 </p>
 
+<% if @failed_count.positive? %>
+  <p>
+    <strong><%= pluralize(@failed_count, 'pending request') %> could not be approved</strong>
+    and <%= @failed_count == 1 ? 'needs' : 'need' %> your attention.
+  </p>
+<% end %>
+
 <p>Here are the individual pending requests:</p>
 <ul>
   <% @listed_requests.each do |request| %>
     <li>
       <%= link_to "#{request.user.name.presence || 'Unknown student'}, #{request.assignment.name}, #{pluralize(request.extension_days.to_i, 'day')}",
                   request.request_link %>
+      <% if (failure = request.unresolved_failure) %>
+        <br><strong><%= failure.label %>:</strong> <%= failure.message %>
+      <% end %>
     </li>
   <% end %>
   <% if @unlisted_count.positive? %>

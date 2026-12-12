@@ -145,6 +145,15 @@ class GradescopeFacade < LmsFacade
       override = get_existing_student_override(course_id, assignment_id, student_id)
       raise GradescopeAPIError, "Gradescope did not show an extension for #{student_email} after it was submitted" unless override
 
+      # The student may already have had an extension. Finding one is not
+      # enough: it has to carry the dates that were just submitted.
+      confirmed = new_due_date.nil? ||
+                  (same_time?(override.override_due_date, new_due_date) &&
+                   (new_late_due_date.nil? || same_time?(override.override_late_due_date, new_late_due_date)))
+      unless confirmed
+        raise GradescopeAPIError, "Gradescope still shows different dates for #{student_email}'s extension after it was submitted"
+      end
+
       override
     rescue => e
       Rails.logger.error "Failed to provision extension: #{e.message}"
@@ -153,6 +162,16 @@ class GradescopeFacade < LmsFacade
   end
 
   private
+
+  # Whether two timestamps, as strings in any format Time can parse, are the
+  # same moment. A missing or unreadable value never matches.
+  def same_time?(actual, expected)
+    return false if actual.blank? || expected.blank?
+
+    Time.zone.parse(actual.to_s) == Time.zone.parse(expected.to_s)
+  rescue ArgumentError
+    false
+  end
 
   # Performs authentication to Gradescope if not already authenticated.
   def ensure_authenticated!

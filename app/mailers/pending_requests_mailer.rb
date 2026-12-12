@@ -22,6 +22,9 @@ class PendingRequestsMailer < ApplicationMailer
     @pending_requests = pending_requests
     @listed_requests = pending_requests.first(MAX_LISTED_REQUESTS)
     @unlisted_count = pending_requests.size - @listed_requests.size
+    # Counted over every pending request, not only the ones listed below, so a
+    # failed approval past the cap is still reported.
+    @failed_count = pending_requests.count { |request| request.unresolved_failure.present? }
     @auto_approved_count = auto_approved_count
     @period_label = PERIOD_LABELS.fetch(frequency)
 

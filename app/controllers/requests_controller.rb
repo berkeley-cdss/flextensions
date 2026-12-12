@@ -75,9 +75,7 @@ class RequestsController < ApplicationController
     @request = @course.requests.new(request_params.merge(user: student))
     return render_new_for_student_error unless assignment_in_course?(@request.assignment_id)
 
-    reject_other_student_requests(student, @request.assignment_id)
-
-    if @request.save
+    if save_replacing_other_requests(student)
       handle_successful_student_request(student)
     else
       render_new_for_student_error
@@ -119,7 +117,7 @@ class RequestsController < ApplicationController
       alert = "Failed to approve the request. #{@request.errors.full_messages.join(', ')}"
       respond_to do |format|
         format.html { flash[:alert] = alert; redirect_to course_requests_path(@course) }
-        format.json { render json: { success: false, message: alert }, status: :unprocessable_content }
+        format.json { render json: { success: false, message: alert, failure: @request.unresolved_failure&.message }, status: :unprocessable_content }
       end
     end
   end
@@ -273,10 +271,28 @@ class RequestsController < ApplicationController
     false
   end
 
-  def reject_other_student_requests(student, assignment_id)
-    @course.requests.where(user_id: student.id, assignment_id: assignment_id).where.not(status: 'denied').find_each do |req|
-      req.update(status: 'denied', last_processed_by_user_id: current_user.id)
+  # Saves the request staff are filing for a student and denies the student's
+  # earlier requests for the same assignment, as one unit: if the new request
+  # is invalid, or an earlier one cannot be denied, nothing changes.
+  def save_replacing_other_requests(student)
+    earlier = @course.requests.where(user_id: student.id, assignment_id: @request.assignment_id)
+                     .where.not(status: 'denied').to_a
+    attributes = @request.attributes
+
+    saved = Request.transaction do
+      next true if @request.save && earlier.all? { |req| req.supersede(current_user) }
+
+      raise ActiveRecord::Rollback
     end
+    return true if saved
+
+    # A rolled-back save leaves the object looking persisted; hand the form a
+    # fresh, unsaved copy with the same values and errors.
+    errors = @request.errors
+    @request = @course.requests.new(attributes)
+    errors.each { |error| @request.errors.add(error.attribute, error.message) }
+    @request.errors.add(:base, 'An earlier request for this assignment could not be replaced.') if @request.errors.empty?
+    false
   end
 
   def handle_successful_student_request(student)
@@ -318,10 +334,17 @@ class RequestsController < ApplicationController
 
     processed_ids = []
     failed_ids = request_ids - requests.map(&:id)
+    # Why each request that was attempted failed, so the page can flag the row.
+    failures = {}
 
     requests.each do |request|
       result = action == :approve ? approve_request_for_mass_action(request) : request.reject(current_user)
-      result ? processed_ids << request.id : failed_ids << request.id
+      if result
+        processed_ids << request.id
+      else
+        failed_ids << request.id
+        failures[request.id] = request.unresolved_failure&.message if action == :approve
+      end
     end
 
     processed_count = processed_ids.size
@@ -335,12 +358,13 @@ class RequestsController < ApplicationController
       message: message,
       processed_ids: processed_ids,
       failed_ids: failed_ids,
+      failures: failures,
       new_status: action_label,
       status: processed_count.positive? ? :ok : :unprocessable_content
     )
   end
 
-  def render_mass_action_response(success:, message:, processed_ids:, failed_ids:, new_status:, status:)
+  def render_mass_action_response(success:, message:, processed_ids:, failed_ids:, new_status:, status:, failures: {})
     pending_count = @course.requests.pending.count
     respond_to do |format|
       format.html do
@@ -356,6 +380,7 @@ class RequestsController < ApplicationController
           message: message,
           processed_ids: processed_ids,
           failed_ids: failed_ids,
+          failures: failures,
           new_status: new_status,
           pending_count: pending_count
         }, status: status
