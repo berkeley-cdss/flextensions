@@ -52,7 +52,9 @@ RSpec.configure do |config|
   end
 
   # Runs first: audit the final rendered page for accessibility violations.
+  # Skipped when the same scenarios are being run to capture visual snapshots
+  # (see spec/support/visual_snapshots.rb), which is a separate CI job.
   config.after(:each, :a11y, type: :feature) do
-    audit_page_accessibility
+    audit_page_accessibility unless VisualSnapshots.enabled?
   end
 end
