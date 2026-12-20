@@ -141,9 +141,17 @@ jobs:
         VISUAL_SNAPSHOTS: "1"
       run: |
         if [ ! -f spec/support/visual_snapshots.rb ]; then
-          echo "::notice::$CHECKOUT_SHA predates visual snapshots, so there is no baseline to capture."
+          # Only possible on the baseline side, for a base commit from before
+          # this workflow existed. The next best thing is whatever main last
+          # published, even though it may not be this exact commit.
+          echo "::notice::$CHECKOUT_SHA predates visual snapshots; using the snapshots last published from main as the baseline."
           mkdir -p tmp/visual/current
-          echo '{}' > tmp/visual/current/metadata.json
+          git clone --quiet --depth 1 "https://github.com/$REPORTS_REPO.git" "$RUNNER_TEMP/reports"
+          if [ -f "$RUNNER_TEMP/reports/main/metadata.json" ]; then
+            cp -R "$RUNNER_TEMP/reports/main/." tmp/visual/current/
+          else
+            echo '{}' > tmp/visual/current/metadata.json
+          fi
           exit 0
         fi
         mkdir -p /tmp/chrome-data-rspec
