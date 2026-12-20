@@ -73,7 +73,7 @@ RSpec.describe VisualDiff do
   end
 
   context 'when the image bytes differ' do
-    before { skip 'ImageMagick is not installed' unless described_class.compare_command }
+    before { skip 'ImageMagick is not installed' unless described_class.imagemagick }
 
     it 'reports the share of differing pixels and writes the report' do
       write_set('baseline', { 'home' => white })
@@ -83,6 +83,16 @@ RSpec.describe VisualDiff do
       expect(diff.results.first).to have_attributes(status: :changed, pixels: 10, detail: '10.00% of pixels')
       expect(Dir.children(output)).to include('index.html', 'summary.md', 'summary.json', 'baseline', 'current', 'diff')
       expect(File.read(File.join(output, 'summary.md'))).to include('### Visual diffs: 1 changed', '| Page home | changed |')
+    end
+
+    it 'links each difference to its hosted image when given a url' do
+      write_set('baseline', { 'home' => white })
+      write_set('current', { 'home' => png(10, 10, [ 255, 255, 255 ], stripe: 3), 'added' => white })
+      hosted = described_class.new(baseline: diff.baseline.dir, current: diff.current.dir, output: output,
+                                   url: 'https://example.test/pr/1/')
+
+      expect(hosted.markdown).to include('[10.00% of pixels](https://example.test/pr/1/diff/home.png)',
+                                         '[view](https://example.test/pr/1/current/added.png)')
     end
 
     it 'treats differences within the threshold as unchanged' do

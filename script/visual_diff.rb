@@ -16,7 +16,9 @@
 #   summary.json  the same results for other tooling
 #
 # Plain Ruby with no gem dependencies, so it runs without the app's bundle.
-# Pixel comparison shells out to ImageMagick's `compare`.
+# ImageMagick decodes the images and draws the difference image; the pixels are
+# counted here, because ImageMagick's own count means different things in
+# different versions.
 
 require 'cgi'
 require 'fileutils'
@@ -33,9 +35,10 @@ class VisualDiff
     failed: 'Not captured (scenario failed)',
     unchanged: 'Unchanged'
   }.freeze
-  # Colors that differ by less than this are treated as equal, which absorbs
-  # anti-aliasing noise without hiding real changes.
-  FUZZ = '1%'
+  # A pixel counts as different when any of its red, green or blue values (0-255)
+  # differs by more than this. That absorbs anti-aliasing noise without hiding
+  # real changes.
+  CHANNEL_TOLERANCE = 2
   SUMMARY_ROW_LIMIT = 40
 
   Result = Struct.new(:key, :name, :status, :detail, :pixels, :ratio, :images, keyword_init: true)
@@ -60,23 +63,31 @@ class VisualDiff
     def path(key) = File.join(dir, snapshots.fetch(key).fetch('file'))
   end
 
-  def self.compare_command
-    return @compare_command if defined?(@compare_command)
+  # ImageMagick 7 is `magick` / `magick compare`; version 6 (still the default
+  # on Ubuntu) is `convert` / `compare`.
+  def self.imagemagick
+    return @imagemagick if defined?(@imagemagick)
 
-    @compare_command = [%w[magick compare], %w[compare]].find do |command|
-      system(*command, '-version', out: File::NULL, err: File::NULL)
+    commands = [{ convert: %w[magick], compare: %w[magick compare] }, { convert: %w[convert], compare: %w[compare] }]
+    @imagemagick = commands.find do |command|
+      system(*command[:convert], '-version', out: File::NULL, err: File::NULL)
+    rescue SystemCallError
+      false
     end
   end
 
-  attr_reader :baseline, :current, :output, :threshold
+  attr_reader :baseline, :current, :output, :threshold, :url
 
   # threshold: fraction of pixels (0.0-1.0) allowed to differ before a snapshot
   # counts as changed.
-  def initialize(baseline:, current:, output:, threshold: 0.0)
+  # url: where the output directory will be served from, if anywhere. The
+  # Markdown summary then links each difference to its image.
+  def initialize(baseline:, current:, output:, threshold: 0.0, url: nil)
     @baseline = SnapshotSet.new(baseline)
     @current = SnapshotSet.new(current)
     @output = output
     @threshold = threshold
+    @url = url&.chomp('/')
   end
 
   def run
@@ -163,14 +174,15 @@ class VisualDiff
 
     diff_path = File.join(output, 'diff', "#{key}.png")
     FileUtils.mkdir_p(File.dirname(diff_path))
-    pixels = differing_pixels(baseline.path(key), current.path(key), diff_path)
-    ratio = pixels.to_f / (sizes.first[0] * sizes.first[1])
+    width, height = sizes.first
+    pixels = differing_pixels(rgb(baseline.path(key)), rgb(current.path(key)), width)
+    ratio = pixels.to_f / (width * height)
 
     if ratio <= threshold
-      FileUtils.rm_f(diff_path)
       return Result.new(key: key, name: name, status: :unchanged, pixels: pixels, ratio: ratio, images: {})
     end
 
+    draw_difference(baseline.path(key), current.path(key), diff_path)
     changed(key, name, detail: format('%.2f%% of pixels', ratio * 100), pixels: pixels, ratio: ratio,
                        diff: "diff/#{key}.png")
   end
@@ -180,14 +192,44 @@ class VisualDiff
     Result.new(key: key, name: name, status: :changed, detail: detail, pixels: pixels, ratio: ratio, images: images)
   end
 
-  # `compare -metric AE` prints the number of differing pixels on stderr and
-  # exits 0 (same), 1 (different) or 2 (error).
-  def differing_pixels(before, after, diff_path)
-    command = self.class.compare_command or raise 'ImageMagick is required: `compare` was not found on PATH'
-    _, stderr, status = Open3.capture3(*command, '-metric', 'AE', '-fuzz', FUZZ, before, after, diff_path)
-    raise "compare failed for #{before}: #{stderr.strip}" if status.exitstatus.nil? || status.exitstatus > 1
+  def imagemagick
+    self.class.imagemagick or raise 'ImageMagick is required: neither `magick` nor `convert` was found on PATH'
+  end
 
-    Float(stderr[/\A\s*([\d.e+]+)/i, 1]).round
+  # The image as raw bytes: three per pixel, row by row.
+  def rgb(path)
+    data, error, status = Open3.capture3(*imagemagick[:convert], path, '-alpha', 'off', '-depth', '8', 'rgb:-',
+                                         binmode: true)
+    raise "Could not decode #{path}: #{error.strip}" unless status.success?
+
+    data
+  end
+
+  # Identical rows are skipped with a string comparison, so the per-pixel loop
+  # only runs over the parts of the page that actually changed.
+  def differing_pixels(before, after, width)
+    row_bytes = width * 3
+    count = 0
+    (0...before.bytesize).step(row_bytes) do |offset|
+      row_before = before.byteslice(offset, row_bytes)
+      row_after = after.byteslice(offset, row_bytes)
+      next if row_before == row_after
+
+      a = row_before.unpack('C*')
+      b = row_after.unpack('C*')
+      (0...row_bytes).step(3) do |i|
+        count += 1 if (a[i] - b[i]).abs > CHANNEL_TOLERANCE ||
+                      (a[i + 1] - b[i + 1]).abs > CHANNEL_TOLERANCE ||
+                      (a[i + 2] - b[i + 2]).abs > CHANNEL_TOLERANCE
+      end
+    end
+    count
+  end
+
+  # `compare` exits 0 (same), 1 (different) or 2 (error).
+  def draw_difference(before, after, diff_path)
+    _, error, status = Open3.capture3(*imagemagick[:compare], '-fuzz', '1%', before, after, diff_path)
+    raise "Could not draw #{diff_path}: #{error.strip}" if status.exitstatus.nil? || status.exitstatus > 1
   end
 
   def copy(set, key)
@@ -213,10 +255,19 @@ class VisualDiff
     rows = results.reject { |result| result.status == :unchanged }.sort_by { |result| STATUSES.index(result.status) }
     lines = ['', '| Scenario | Status | Difference |', '| --- | --- | --- |']
     rows.first(SUMMARY_ROW_LIMIT).each do |result|
-      lines << "| #{result.name.gsub('|', '\\|')} | #{result.status} | #{result.detail} |"
+      lines << "| #{result.name.gsub('|', '\\|')} | #{result.status} | #{markdown_detail(result)} |"
     end
     lines << '' << "…and #{rows.size - SUMMARY_ROW_LIMIT} more in the report." if rows.size > SUMMARY_ROW_LIMIT
     lines
+  end
+
+  # Links to the most useful image for the result: the difference if there is
+  # one, otherwise the page as it is now (or was, if it has been removed).
+  def markdown_detail(result)
+    image = result.images.values_at(:diff, :current, :baseline).compact.first
+    return result.detail.to_s unless url && image
+
+    "[#{result.detail || 'view'}](#{url}/#{image})"
   end
 
   def h(text) = CGI.escapeHTML(text.to_s)
@@ -302,6 +353,9 @@ if $PROGRAM_NAME == __FILE__
     opts.on('--baseline DIR', 'Snapshots to compare against') { |value| options[:baseline] = value }
     opts.on('--current DIR', 'Snapshots from the code under review') { |value| options[:current] = value }
     opts.on('--output DIR', 'Where to write the report') { |value| options[:output] = value }
+    opts.on('--url URL', 'Where the report will be served, to link images from the summary') do |value|
+      options[:url] = value
+    end
     opts.on('--threshold FRACTION', Float, 'Fraction of pixels that may differ (default 0)') do |value|
       options[:threshold] = value
     end
