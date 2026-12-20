@@ -1,0 +1,304 @@
+# .github/workflows/visual.yml
+#
+# Visual diffs: screenshots of every a11y scenario, compared against main.
+#
+#   push to main   -> capture snapshots and keep them as the `visual-snapshots`
+#                     artifact. That artifact is the baseline for later PRs.
+#   pull request   -> capture snapshots of the PR (merged into its base), get
+#                     the baseline for the base commit, compare the two, and
+#                     publish a report artifact, a job summary and a PR comment.
+#
+# The baseline is reused from main's artifact when one exists for the exact
+# base commit and was rendered by the same Chrome version. Otherwise (artifact
+# expired, main's run not finished, runner image updated Chrome) the baseline
+# job renders the base commit itself, so the comparison is always like for like.
+#
+# Snapshots and reports are stored as workflow artifacts. They are also pushed
+# to the reports repository (REPORTS_REPO below), which serves them with GitHub
+# Pages so that they can be viewed without downloading anything:
+#
+#   main/          the latest snapshots from main, replaced on every push
+#   pr/<number>/   the report for an open pull request, removed when it closes
+#                  (see visual-cleanup.yml)
+#
+# Publishing needs the VISUAL_REPORTS_DEPLOY_KEY secret: the private half of a
+# deploy key with write access to the reports repository. Pull requests from
+# forks and Dependabot cannot read it; they still get the artifacts.
+name: Visual Diffs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REPORTS_REPO: berkeley-cdss/flextensions-reports
+  REPORTS_URL: https://berkeley-cdss.github.io/flextensions-reports
+
+jobs:
+  snapshots:
+    name: Snapshots (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # find and download main's snapshot artifact
+    strategy:
+      fail-fast: false
+      matrix:
+        side: ${{ fromJSON(github.event_name == 'pull_request' && '["current", "baseline"]' || '["current"]') }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
+    env:
+      # Do not install production/staging-only gems in test environment
+      BUNDLE_WITHOUT: "production staging"
+      DB_HOST: localhost
+      DB_USER: postgres
+      DB_PASSWORD: password
+      CANVAS_URL: http://bcourses.test.instructure.com/
+      # The commit to render, and the commit to label the snapshots with. For
+      # the PR side these differ: GitHub checks out a merge of the PR into its
+      # base, but the head commit is the one people recognize.
+      CHECKOUT_SHA: ${{ matrix.side == 'baseline' && github.event.pull_request.base.sha || github.sha }}
+      VISUAL_SNAPSHOT_COMMIT: ${{ matrix.side == 'baseline' && github.event.pull_request.base.sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.CHECKOUT_SHA }}
+
+    - name: Reuse main's snapshots as the baseline
+      id: reuse
+      if: matrix.side == 'baseline'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        chrome=$(google-chrome --version | grep -oE '[0-9]+(\.[0-9]+)+' | head -n1)
+        run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow visual.yml --branch main \
+          --commit "$CHECKOUT_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
+        if [ -z "$run_id" ]; then
+          echo "No finished Visual Diffs run on main for $CHECKOUT_SHA; rendering the baseline here."
+          exit 0
+        fi
+        if ! gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name visual-snapshots --dir tmp/visual/current; then
+          echo "Run $run_id has no usable visual-snapshots artifact; rendering the baseline here."
+          rm -rf tmp/visual/current
+          exit 0
+        fi
+        rendered_with=$(jq -r '.browser.version // empty' tmp/visual/current/metadata.json)
+        if [ "$rendered_with" != "$chrome" ]; then
+          echo "Main's snapshots used Chrome $rendered_with, this runner has $chrome; rendering the baseline here."
+          rm -rf tmp/visual/current
+          exit 0
+        fi
+        echo "Reusing snapshots from run $run_id (Chrome $chrome)."
+        echo "hit=true" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Ruby
+      if: steps.reuse.outputs.hit != 'true'
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: .tool-versions
+        bundler-cache: true
+    - name: Set up Node
+      if: steps.reuse.outputs.hit != 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: npm
+    - name: Install npm packages
+      if: steps.reuse.outputs.hit != 'true'
+      run: npm ci --omit=dev
+    - name: Set up Database
+      if: steps.reuse.outputs.hit != 'true'
+      run: bundle exec rails db:test:prepare
+    - name: Build CSS
+      if: steps.reuse.outputs.hit != 'true'
+      run: bundle exec rails dartsass:build
+
+    # The scenarios are the a11y ones; VISUAL_SNAPSHOTS swaps the axe audit for
+    # a screenshot (see spec/support/visual_snapshots.rb). A broken base commit
+    # must not fail the PR, so the baseline side is allowed to fail: whatever it
+    # did not capture shows up in the report as new.
+    - name: Capture snapshots
+      if: steps.reuse.outputs.hit != 'true'
+      continue-on-error: ${{ matrix.side == 'baseline' }}
+      env:
+        VISUAL_SNAPSHOTS: "1"
+      run: |
+        if [ ! -f spec/support/visual_snapshots.rb ]; then
+          # Only possible on the baseline side, for a base commit from before
+          # this workflow existed. The next best thing is whatever main last
+          # published, even though it may not be this exact commit.
+          echo "::notice::$CHECKOUT_SHA predates visual snapshots; using the snapshots last published from main as the baseline."
+          mkdir -p tmp/visual/current
+          git clone --quiet --depth 1 "https://github.com/$REPORTS_REPO.git" "$RUNNER_TEMP/reports"
+          if [ -f "$RUNNER_TEMP/reports/main/metadata.json" ]; then
+            cp -R "$RUNNER_TEMP/reports/main/." tmp/visual/current/
+          else
+            echo '{}' > tmp/visual/current/metadata.json
+          fi
+          exit 0
+        fi
+        mkdir -p /tmp/chrome-data-rspec
+        CHROME_DATA_DIR=/tmp/chrome-data-rspec bundle exec rspec --tag a11y
+
+    - name: Upload snapshots
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.side == 'baseline' && 'visual-baseline' || 'visual-snapshots' }}
+        path: tmp/visual/current/
+        if-no-files-found: ${{ matrix.side == 'baseline' && 'warn' || 'error' }}
+        # Main's snapshots are baselines for future PRs; keep them as long as
+        # GitHub allows. A PR's own copies only matter while it is in review.
+        retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+
+  publish-main:
+    name: Publish main's snapshots
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Never cancel half-way through, and publish in the order the runs started.
+    concurrency:
+      group: visual-publish-main
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/scripts
+    - name: Download snapshots
+      uses: actions/download-artifact@v4
+      with:
+        name: visual-snapshots
+        path: tmp/visual/current
+    - name: Publish to the reports repository
+      env:
+        VISUAL_REPORTS_DEPLOY_KEY: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY }}
+        COMMIT_MESSAGE: Update main snapshots to ${{ github.sha }}
+      run: .github/scripts/publish_visual_report.sh main tmp/visual/current
+
+  compare:
+    name: Compare
+    # Still report when a snapshot job failed part-way: the scenarios that did
+    # not render are listed in the report.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    needs: snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # list this run's artifacts to link to them
+      pull-requests: write # post the comment
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: |
+          script
+          .github/scripts
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: .tool-versions
+    - name: Install ImageMagick
+      run: command -v compare || (sudo apt-get update && sudo apt-get install --no-install-recommends -y imagemagick)
+
+    - name: Download current snapshots
+      uses: actions/download-artifact@v4
+      with:
+        name: visual-snapshots
+        path: tmp/visual/current
+    - name: Download baseline snapshots
+      # Absent when the base commit could not be rendered at all; the report
+      # then lists everything as new.
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        name: visual-baseline
+        path: tmp/visual/baseline
+
+    - name: Compare
+      env:
+        # Only link to hosted images when this run is able to publish them.
+        HOSTED_URL: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY != '' && format('{0}/pr/{1}', env.REPORTS_URL, github.event.pull_request.number) || '' }}
+      run: |
+        ruby script/visual_diff.rb --baseline tmp/visual/baseline --current tmp/visual/current \
+          --output tmp/visual/report ${HOSTED_URL:+--url "$HOSTED_URL"}
+
+    - name: Upload report
+      id: report
+      uses: actions/upload-artifact@v4
+      with:
+        name: visual-diff-report
+        path: tmp/visual/report/
+        retention-days: 14
+
+    - name: Publish to the reports repository
+      id: publish
+      env:
+        VISUAL_REPORTS_DEPLOY_KEY: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY }}
+        COMMIT_MESSAGE: Update report for pull request #${{ github.event.pull_request.number }} (${{ github.event.pull_request.head.sha }})
+      run: .github/scripts/publish_visual_report.sh "pr/${{ github.event.pull_request.number }}" tmp/visual/report
+
+    - name: Write summary
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PUBLISHED: ${{ steps.publish.outputs.published }}
+        HOSTED_URL: ${{ env.REPORTS_URL }}/pr/${{ github.event.pull_request.number }}/
+        REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        snapshot_links=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" | jq -r --arg run "$RUN_URL" \
+          '.artifacts | sort_by(.name) | map(select(.name == "visual-baseline" or .name == "visual-snapshots")
+                                             | "[\(.name)](\($run)/artifacts/\(.id))") | join(" · ")')
+        {
+          echo '<!-- visual-diffs -->'
+          cat tmp/visual/report/summary.md
+          echo
+          if [ "$PUBLISHED" = "true" ]; then
+            echo "**[Open the report]($HOSTED_URL)** to see the before, after and difference images. It can take a minute to appear after this comment does. ([Download it instead]($REPORT_URL).)"
+          else
+            echo "**[Download the report]($REPORT_URL)**, unzip it and open \`index.html\` to see the before, after and difference images."
+          fi
+          echo
+          echo "Raw snapshots: $snapshot_links · [workflow run]($RUN_URL)"
+        } > comment.md
+        cat comment.md >> "$GITHUB_STEP_SUMMARY"
+
+    # One comment per PR, updated in place. It is only created once there is
+    # something to look at, and after that it is kept current (including when
+    # the differences go away). Forks and Dependabot get a read-only token, so
+    # there the job summary is the only output.
+    - name: Comment on the pull request
+      if: github.event.pull_request.head.repo.full_name == github.repository
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+        existing=$(gh api "$comments" --paginate \
+          --jq '.[] | select(.body | startswith("<!-- visual-diffs -->")) | .id' | head -n1)
+        differences=$(jq '[.counts | to_entries[] | select(.key != "unchanged") | .value] | add' tmp/visual/report/summary.json)
+        if [ -n "$existing" ]; then
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F body=@comment.md > /dev/null
+        elif [ "$differences" -gt 0 ]; then
+          gh api "$comments" -F body=@comment.md > /dev/null
+        else
+          echo "No visual differences and no earlier comment; nothing to post."
+        fi
