@@ -28,20 +28,38 @@ require 'optparse'
 
 class VisualDiff
   STATUSES = %i[changed new removed failed unchanged].freeze
-  HEADINGS = {
-    changed: 'Changed',
-    new: 'New',
-    removed: 'Removed',
-    failed: 'Not captured (scenario failed)',
-    unchanged: 'Unchanged'
-  }.freeze
   # A pixel counts as different when any of its red, green or blue values (0-255)
   # differs by more than this. That absorbs anti-aliasing noise without hiding
   # real changes.
   CHANNEL_TOLERANCE = 2
   SUMMARY_ROW_LIMIT = 40
 
-  Result = Struct.new(:key, :name, :status, :detail, :pixels, :ratio, :images, keyword_init: true)
+  GROUPS = %w[Instructor Student Other].freeze
+
+  Result = Struct.new(:key, :name, :status, :detail, :pixels, :ratio, :images, keyword_init: true) do
+    # The report is organized by who is looking at which page. That is read out
+    # of the scenario name, which for the a11y scenarios looks like
+    # "Accessibility with dark theme Home page should be accessible for teacher".
+    # Anything that does not fit is filed under "Other" with its full name.
+    def group
+      case name
+      when /\bfor (teacher|instructor)\b/i then 'Instructor'
+      when /\bfor student\b/i then 'Student'
+      else 'Other'
+      end
+    end
+
+    def variant
+      theme = name[/\bwith (\w+) theme\b/i, 1]
+      theme ? "#{theme.capitalize} theme" : 'Default'
+    end
+
+    def page
+      return name if group == 'Other'
+
+      name.sub(/\AAccessibility\s+/i, '').sub(/\bwith \w+ theme\s*/i, '').sub(/\s*should be accessible.*\z/i, '').strip
+    end
+  end
 
   # A directory of snapshots plus its manifest. A missing directory or manifest
   # is an empty set, so the first run on a repository still produces a report.
@@ -141,7 +159,7 @@ class VisualDiff
       current: { commit: current.commit, browser: current.browser },
       counts: counts,
       warnings: warnings,
-      results: results.map { |result| result.to_h.except(:images) }
+      results: results.map { |result| result.to_h.except(:images).merge(group: result.group, page: result.page, variant: result.variant) }
     }
   end
 
@@ -159,7 +177,7 @@ class VisualDiff
     elsif before.nil?
       Result.new(key: key, name: name, status: :new, images: { current: copy(current, key) })
     elsif before['sha256'] == after['sha256']
-      Result.new(key: key, name: name, status: :unchanged, images: {})
+      Result.new(key: key, name: name, status: :unchanged, images: { current: copy(current, key) })
     else
       compare_images(key, name, before, after)
     end
@@ -179,7 +197,8 @@ class VisualDiff
     ratio = pixels.to_f / (width * height)
 
     if ratio <= threshold
-      return Result.new(key: key, name: name, status: :unchanged, pixels: pixels, ratio: ratio, images: {})
+      return Result.new(key: key, name: name, status: :unchanged, pixels: pixels, ratio: ratio,
+                        images: { current: copy(current, key) })
     end
 
     draw_difference(baseline.path(key), current.path(key), diff_path)
@@ -272,6 +291,13 @@ class VisualDiff
 
   def h(text) = CGI.escapeHTML(text.to_s)
 
+  # { "Instructor" => { "Home page" => [results...] } }, in display order.
+  def outline
+    @outline ||= results.group_by(&:group).sort_by { |group, _| GROUPS.index(group) }.to_h do |group, items|
+      [group, items.group_by(&:page).sort.to_h { |page, variants| [page, variants.sort_by(&:variant).reverse] }]
+    end
+  end
+
   def html
     <<~HTML
       <!doctype html>
@@ -283,15 +309,22 @@ class VisualDiff
       <style>#{CSS}</style>
       </head>
       <body>
+      <nav class="toc" aria-label="Pages">
+        <p class="title">Visual diffs</p>
+        #{outline.map { |group, pages| html_toc_group(group, pages) }.join("\n")}
+      </nav>
+      <main>
       <header>
         <h1>Visual diffs: #{h(headline)}</h1>
         <p>#{h(results.size)} snapshots compared. Baseline #{html_side(baseline)}, current #{html_side(current)}.</p>
         #{warnings.map { |warning| %(<p class="warning">#{h(warning)}</p>) }.join("\n")}
-        <nav>#{STATUSES.reject { |status| counts[status].zero? }.map { |status| %(<a href="##{status}">#{h(HEADINGS[status])} (#{counts[status]})</a>) }.join(' ')}</nav>
+        <p class="legend">#{STATUSES.reject { |status| counts[status].zero? }.map { |status| %(<span class="status #{status}">#{counts[status]} #{status}</span>) }.join(' ')}
+          <button type="button" data-open="true">Expand all</button>
+          <button type="button" data-open="false">Collapse all</button></p>
       </header>
-      <main>
-      #{STATUSES.reject { |status| counts[status].zero? }.map { |status| html_section(status) }.join("\n")}
+      #{outline.map { |group, pages| html_group(group, pages) }.join("\n")}
       </main>
+      <script>#{SCRIPT}</script>
       </body>
       </html>
     HTML
@@ -303,47 +336,99 @@ class VisualDiff
     [("<code>#{h(set.short_commit)}</code>" if set.commit), ("(#{h(set.browser)})" if set.browser)].compact.join(' ')
   end
 
-  def html_section(status)
-    items = results.select { |result| result.status == status }
-    body = if status == :unchanged
-             "<ul>#{items.map { |result| "<li>#{h(result.name)}</li>" }.join}</ul>"
-           else
-             items.map { |result| html_result(result) }.join("\n")
-           end
-    tag = status == :unchanged ? 'details' : 'section'
-    title = "#{h(HEADINGS[status])} (#{items.size})"
-    heading = status == :unchanged ? "<summary>#{title}</summary>" : "<h2>#{title}</h2>"
-    %(<#{tag} id="#{status}">#{heading}#{body}</#{tag}>)
+  def anchor(*parts) = parts.join(' ').downcase.gsub(/[^a-z0-9]+/, '-')
+
+  def html_toc_group(group, pages)
+    items = pages.map do |page, variants|
+      links = variants.map do |result|
+        %(<a class="status #{result.status}" href="##{h(result.key)}" title="#{h(result.status)}">#{h(result.variant.split.first)}</a>)
+      end
+      %(<li><a href="##{anchor(group, page)}">#{h(page)}</a> <span class="variants">#{links.join(' ')}</span></li>)
+    end
+    %(<p class="group"><a href="##{anchor(group)}">#{h(group)}</a></p><ul>#{items.join}</ul>)
   end
 
+  def html_group(group, pages)
+    sections = pages.map do |page, variants|
+      %(<section id="#{anchor(group, page)}"><h3>#{h(page)}</h3>#{variants.map { |result| html_result(result) }.join("\n")}</section>)
+    end
+    %(<section id="#{anchor(group)}"><h2>#{h(group)}</h2>#{sections.join("\n")}</section>)
+  end
+
+  # Collapsible, and open to begin with only where there is a change to review.
   def html_result(result)
     figures = result.images.map do |label, path|
       %(<figure><figcaption>#{h(label)}</figcaption><a href="#{h(path)}"><img loading="lazy" src="#{h(path)}" alt="#{h(label)}: #{h(result.name)}"></a></figure>)
     end
-    detail = result.detail ? %( <span class="detail">#{h(result.detail)}</span>) : ''
-    %(<article><h3>#{h(result.name)}#{detail}</h3><div class="images">#{figures.join}</div></article>)
+    body = figures.empty? ? '<p class="empty">No image was captured.</p>' : %(<div class="images">#{figures.join}</div>)
+    badge = %(<span class="status #{result.status}">#{h([result.status, result.detail].compact.join(': '))}</span>)
+    open = result.status == :changed ? ' open' : ''
+    %(<details id="#{h(result.key)}"#{open}><summary>#{h(result.variant)} #{badge}</summary>#{body}</details>)
   end
 
   CSS = <<~CSS
-    :root { color-scheme: light dark; --border: #d0d7de; --muted: #57606a; --warn: #9a6700; }
-    @media (prefers-color-scheme: dark) { :root { --border: #30363d; --muted: #8b949e; --warn: #d29922; } }
-    body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 0 24px 48px; }
-    header { position: sticky; top: 0; background: Canvas; padding: 16px 0 8px; border-bottom: 1px solid var(--border); z-index: 1; }
+    :root { color-scheme: light dark; --border: #d0d7de; --muted: #57606a; --warn: #9a6700;
+            --changed: #bc4c00; --new: #1a7f37; --removed: #cf222e; --failed: #cf222e; --unchanged: #8c959f; }
+    @media (prefers-color-scheme: dark) {
+      :root { --border: #30363d; --muted: #8b949e; --warn: #d29922;
+              --changed: #db6d28; --new: #3fb950; --removed: #f85149; --failed: #f85149; --unchanged: #6e7681; }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 16px; }
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+    .toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 16px; border-right: 1px solid var(--border); font-size: 14px; }
+    .toc .title { font-weight: 600; font-size: 16px; margin: 0 0 8px; }
+    .toc .group { font-weight: 600; margin: 16px 0 4px; }
+    .toc ul { list-style: none; margin: 0; padding: 0; }
+    .toc li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    .toc a { color: inherit; text-decoration: none; }
+    .toc a:hover { text-decoration: underline; }
+    .toc .variants { white-space: nowrap; font-size: 12px; }
+    main { padding: 16px 24px 48px; min-width: 0; }
     h1 { font-size: 20px; margin: 0; }
-    h2 { font-size: 18px; margin: 32px 0 8px; }
-    h3 { font-size: 15px; margin: 0 0 8px; }
+    h2 { font-size: 20px; margin: 32px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+    h3 { font-size: 16px; margin: 20px 0 8px; }
     header p { margin: 4px 0; color: var(--muted); }
     header p.warning { color: var(--warn); }
-    nav a { margin-right: 16px; }
-    article { border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 16px; }
-    .detail { color: var(--muted); font-weight: normal; margin-left: 8px; }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .legend button { font: inherit; font-size: 13px; }
+    .status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--unchanged); }
+    .status.changed::before { background: var(--changed); }
+    .status.new::before { background: var(--new); }
+    .status.removed::before { background: var(--removed); }
+    .status.failed::before { background: var(--failed); }
+    .toc .status.unchanged { color: var(--muted); }
+    details { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; }
+    summary { cursor: pointer; padding: 8px 12px; font-weight: 600; }
+    summary .status { font-weight: normal; color: var(--muted); margin-left: 8px; }
+    details > .images, details > .empty { margin: 0; padding: 0 12px 12px; }
     .images { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     figure { margin: 0; }
     figcaption { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-    img { max-width: 100%; border: 1px solid var(--border); display: block; }
-    details { margin-top: 32px; }
-    summary { cursor: pointer; font-size: 18px; font-weight: 600; }
+    img { max-width: 100%; height: auto; border: 1px solid var(--border); display: block; }
+    @media (max-width: 800px) {
+      body { display: block; }
+      .toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+    }
   CSS
+
+  # Following a link from the sidebar opens the block it points at, and the two
+  # buttons open or close every block.
+  SCRIPT = <<~JS
+    function reveal() {
+      const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      if (!target) return;
+      if (target.tagName === 'DETAILS') target.open = true;
+      target.scrollIntoView();
+    }
+    window.addEventListener('hashchange', reveal);
+    reveal();
+    document.querySelectorAll('button[data-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('details').forEach((details) => { details.open = button.dataset.open === 'true'; });
+      });
+    });
+  JS
 end
 
 if $PROGRAM_NAME == __FILE__

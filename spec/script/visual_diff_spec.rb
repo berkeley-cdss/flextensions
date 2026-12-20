@@ -65,6 +65,18 @@ RSpec.describe VisualDiff do
     expect(diff).not_to be_changes
   end
 
+  it 'files each snapshot under who is viewing which page, for the report outline' do
+    named = lambda do |name|
+      described_class::Result.new(name: name).then { |result| [ result.group, result.page, result.variant ] }
+    end
+
+    expect(named.call('Accessibility with dark theme Home page should be accessible for teacher'))
+      .to eq([ 'Instructor', 'Home page', 'Dark theme' ])
+    expect(named.call('Accessibility with light theme Courses page should be accessible for student'))
+      .to eq([ 'Student', 'Courses page', 'Light theme' ])
+    expect(named.call('Course settings shows a toast')).to eq([ 'Other', 'Course settings shows a toast', 'Default' ])
+  end
+
   it 'reports a changed size without needing a pixel comparison' do
     write_set('baseline', { 'home' => white })
     write_set('current', { 'home' => png(10, 12, [ 255, 255, 255 ]) })
