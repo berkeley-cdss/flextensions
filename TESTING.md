@@ -31,9 +31,15 @@ both an axe audit and a screenshot; there is no separate list of pages to mainta
 
 On each pull request the **Visual Diffs** workflow (`.github/workflows/visual.yml`)
 screenshots the PR and compares it with `main`. When something differs it comments on
-the PR with links to a report artifact: download it, unzip, and open `index.html` to see
-the before, after and difference images. The check does not fail on differences. Whether
-a change is intended is for the reviewer to judge.
+the PR with a link to a report showing the before, after and difference images. The check
+does not fail on differences. Whether a change is intended is for the reviewer to judge.
+
+Reports are hosted from the [flextensions-reports](https://github.com/berkeley-cdss/flextensions-reports)
+repository, which also always holds the latest screenshots from `main` under `main/`. A
+PR's report lives under `pr/<number>/` and is removed when the PR closes. Publishing there
+uses the `VISUAL_REPORTS_DEPLOY_KEY` secret (a deploy key with write access to that
+repository). PRs from forks and Dependabot cannot read it, so their comment or job summary
+links to a downloadable report artifact instead: unzip it and open `index.html`.
 
 To do the same locally (needs Chrome and ImageMagick):
 

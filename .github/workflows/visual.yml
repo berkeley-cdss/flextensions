@@ -13,7 +13,17 @@
 # expired, main's run not finished, runner image updated Chrome) the baseline
 # job renders the base commit itself, so the comparison is always like for like.
 #
-# Everything is stored as workflow artifacts; there is no external storage.
+# Snapshots and reports are stored as workflow artifacts. They are also pushed
+# to the reports repository (REPORTS_REPO below), which serves them with GitHub
+# Pages so that they can be viewed without downloading anything:
+#
+#   main/          the latest snapshots from main, replaced on every push
+#   pr/<number>/   the report for an open pull request, removed when it closes
+#                  (see visual-cleanup.yml)
+#
+# Publishing needs the VISUAL_REPORTS_DEPLOY_KEY secret: the private half of a
+# deploy key with write access to the reports repository. Pull requests from
+# forks and Dependabot cannot read it; they still get the artifacts.
 name: Visual Diffs
 
 on:
@@ -28,6 +38,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  REPORTS_REPO: berkeley-cdss/flextensions-reports
+  REPORTS_URL: https://berkeley-cdss.github.io/flextensions-reports
 
 jobs:
   snapshots:
@@ -146,6 +160,31 @@ jobs:
         # GitHub allows. A PR's own copies only matter while it is in review.
         retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
 
+  publish-main:
+    name: Publish main's snapshots
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Never cancel half-way through, and publish in the order the runs started.
+    concurrency:
+      group: visual-publish-main
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/scripts
+    - name: Download snapshots
+      uses: actions/download-artifact@v4
+      with:
+        name: visual-snapshots
+        path: tmp/visual/current
+    - name: Publish to the reports repository
+      env:
+        VISUAL_REPORTS_DEPLOY_KEY: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY }}
+        COMMIT_MESSAGE: Update main snapshots to ${{ github.sha }}
+      run: .github/scripts/publish_visual_report.sh main tmp/visual/current
+
   compare:
     name: Compare
     # Still report when a snapshot job failed part-way: the scenarios that did
@@ -161,7 +200,9 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        sparse-checkout: script
+        sparse-checkout: |
+          script
+          .github/scripts
     - name: Set up Ruby
       uses: ruby/setup-ruby@v1
       with:
@@ -184,7 +225,12 @@ jobs:
         path: tmp/visual/baseline
 
     - name: Compare
-      run: ruby script/visual_diff.rb --baseline tmp/visual/baseline --current tmp/visual/current --output tmp/visual/report
+      env:
+        # Only link to hosted images when this run is able to publish them.
+        HOSTED_URL: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY != '' && format('{0}/pr/{1}', env.REPORTS_URL, github.event.pull_request.number) || '' }}
+      run: |
+        ruby script/visual_diff.rb --baseline tmp/visual/baseline --current tmp/visual/current \
+          --output tmp/visual/report ${HOSTED_URL:+--url "$HOSTED_URL"}
 
     - name: Upload report
       id: report
@@ -194,9 +240,18 @@ jobs:
         path: tmp/visual/report/
         retention-days: 14
 
+    - name: Publish to the reports repository
+      id: publish
+      env:
+        VISUAL_REPORTS_DEPLOY_KEY: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY }}
+        COMMIT_MESSAGE: Update report for pull request #${{ github.event.pull_request.number }} (${{ github.event.pull_request.head.sha }})
+      run: .github/scripts/publish_visual_report.sh "pr/${{ github.event.pull_request.number }}" tmp/visual/report
+
     - name: Write summary
       env:
         GH_TOKEN: ${{ github.token }}
+        PUBLISHED: ${{ steps.publish.outputs.published }}
+        HOSTED_URL: ${{ env.REPORTS_URL }}/pr/${{ github.event.pull_request.number }}/
         REPORT_URL: ${{ steps.report.outputs.artifact-url }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
@@ -207,7 +262,11 @@ jobs:
           echo '<!-- visual-diffs -->'
           cat tmp/visual/report/summary.md
           echo
-          echo "**[Download the report]($REPORT_URL)**, unzip it and open \`index.html\` to see the before, after and difference images."
+          if [ "$PUBLISHED" = "true" ]; then
+            echo "**[Open the report]($HOSTED_URL)** to see the before, after and difference images. It can take a minute to appear after this comment does. ([Download it instead]($REPORT_URL).)"
+          else
+            echo "**[Download the report]($REPORT_URL)**, unzip it and open \`index.html\` to see the before, after and difference images."
+          fi
           echo
           echo "Raw snapshots: $snapshot_links · [workflow run]($RUN_URL)"
         } > comment.md
