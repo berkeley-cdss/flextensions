@@ -122,25 +122,7 @@ RSpec.describe PensiveFacade do
                                           override_late_due_date: '2027-02-03T01:00:00Z')
     end
 
-    it 'leaves out the late deadline when it is not being extended' do
-      new_due_date = due_date + 1.day
-      stub = stub_put(due_time: new_due_date.iso8601)
-
-      provision(new_due_date, late_due_date)
-
-      expect(stub).to have_been_requested.once
-    end
-
-    it 'leaves out a late deadline that only keeps up with the new due date' do
-      new_due_date = late_due_date + 1.day
-      stub = stub_put(due_time: new_due_date.iso8601)
-
-      provision(new_due_date, new_due_date)
-
-      expect(stub).to have_been_requested.once
-    end
-
-    it 'leaves out the late deadline when the assignment has none' do
+    it 'leaves out the late deadline when there is none to set' do
       stub = stub_put(due_time: (due_date + 1.day).iso8601)
 
       provision(due_date + 1.day)

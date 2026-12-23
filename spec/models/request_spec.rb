@@ -1021,6 +1021,20 @@ RSpec.describe Request, type: :model do
           .with('abc123', user.email, assignment.external_assignment_id, request.requested_due_date.iso8601, anything)
         expect(request.reload).to have_attributes(status: 'approved', external_extension_id: 'hw1:s1')
       end
+
+      it 'sends the late deadline only when it is being extended' do
+        assignment.update!(late_due_date: assignment.due_date + 10.days)
+        allow(pensive_facade).to receive(:provision_extension).and_return(nil)
+
+        course.course_settings.update!(extend_late_due_date: false)
+        described_class.find(request.id).approve(pensive_facade, instructor)
+        expect(pensive_facade).to have_received(:provision_extension).with(any_args, nil)
+
+        course.course_settings.update!(extend_late_due_date: true)
+        extended = described_class.find(request.id)
+        extended.approve(pensive_facade, instructor)
+        expect(pensive_facade).to have_received(:provision_extension).with(any_args, extended.calculate_new_late_due_date.iso8601)
+      end
     end
 
     context 'with Gradescope facade' do
