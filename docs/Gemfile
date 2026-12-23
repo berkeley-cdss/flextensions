@@ -2,6 +2,9 @@ source "https://rubygems.org"
 
 gem "jekyll", "~> 4.3"
 gem "jekyll-theme-primer", "~> 0.6"
+# Needed by liquid (a Jekyll dependency), which does not declare it. Ruby 3.4+ no
+# longer includes it by default.
+gem "bigdecimal"
 
 group :jekyll_plugins do
   gem "jekyll-feed", "~> 0.12"
