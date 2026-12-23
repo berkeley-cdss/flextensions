@@ -1,19 +1,18 @@
 module Lmss
   module Pensive
-    # Pensive only confirms that an extension was granted: it returns no id or
-    # dates, and extensions cannot be read back. This records what was sent.
+    # A student's deadlines on an assignment, as returned by /extensions.
     class Override < BaseOverride
-      attr_reader :student_id, :num_days
+      attr_reader :id, :student_id, :override_due_date, :override_late_due_date
 
-      def initialize(student_email:, num_days:)
-        @student_id = student_email
-        @num_days = num_days
+      def initialize(data)
+        @id = data.dig('extension', 'extension_id')
+        @student_id = data['student_email']
+        @override_due_date = data['due_time']
+        @override_late_due_date = data['late_due_time']
       end
 
-      def id = nil
+      # Pensive extensions do not change when an assignment is released.
       def override_release_date = nil
-      def override_due_date = nil
-      def override_late_due_date = nil
     end
   end
 end

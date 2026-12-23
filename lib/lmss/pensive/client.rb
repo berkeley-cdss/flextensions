@@ -26,14 +26,19 @@ module Lmss
         assignments
       end
 
-      # Days count from the student's original deadline, so repeating a request
-      # is safe.
-      def grant_extension(assignment_url:, student_email:, num_days:)
-        payload = { assignment_url: assignment_url, student_email: student_email, num_days: num_days }
-        body = request { @conn.post('grant-extension', payload) }
-        raise RequestError, 'Pensive did not confirm the extension.' unless body.is_a?(Hash) && body['success']
+      # Replaces any extension the student has on the assignment, so repeating a
+      # request is safe. Without late_due_time, Pensive keeps the student's late
+      # deadline, or moves it to due_time if that is later.
+      #
+      # @return [Hash] the student's deadlines and extension after the change.
+      def set_extension(assignment_url:, student_email:, due_time:, late_due_time: nil)
+        payload = { assignment_url: assignment_url, student_email: student_email,
+                    due_time: due_time, late_due_time: late_due_time }.compact
+        body = request { @conn.put('extensions', payload) }
+        student = body['student'] if body.is_a?(Hash)
+        raise RequestError, 'Pensive did not confirm the extension.' unless student.is_a?(Hash)
 
-        body
+        student
       end
 
       private

@@ -1010,16 +1010,16 @@ RSpec.describe Request, type: :model do
     context 'with Pensive facade' do
       let(:pensive_facade) { PensiveFacade.new }
 
-      it 'identifies the student by email and approves although Pensive returns no extension id' do
+      it 'identifies the student by email and stores the extension id' do
         CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123')
-        override = Lmss::Pensive::Override.new(student_email: user.email, num_days: 2)
+        override = Lmss::Pensive::Override.new('student_email' => user.email, 'extension' => { 'extension_id' => 'hw1:s1' })
         allow(pensive_facade).to receive(:provision_extension).and_return(override)
 
         expect(request.approve(pensive_facade, instructor)).to be(true)
 
         expect(pensive_facade).to have_received(:provision_extension)
           .with('abc123', user.email, assignment.external_assignment_id, request.requested_due_date.iso8601, anything)
-        expect(request.reload).to have_attributes(status: 'approved', external_extension_id: nil)
+        expect(request.reload).to have_attributes(status: 'approved', external_extension_id: 'hw1:s1')
       end
     end
 

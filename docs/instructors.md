@@ -155,12 +155,11 @@ If you use Pensive, Flextensions can import its assignments and post approved ex
 * Add the email address shown there to your Pensive class as an **instructor**.
 * Save, then sync assignments.
 
-Pensive handles extensions a little differently from Canvas and Gradescope:
+A few things to know:
 
-* Extensions are whole days, and the deadline keeps its original time of day. If you approve a date with a later time, Flextensions rounds up to the next day so the student never gets less time than you approved.
-* The late deadline always moves by the same number of days, even if you turned off extending late due dates.
-* If a student's section has its own deadline in Pensive, the days are added to that deadline. Flextensions only shows the assignment's main deadline.
-* An extension that is longer than the new one is kept. To shorten or remove an extension, change it in Pensive.
+* Approving a request replaces any extension the student already has on that assignment, including one you set in Pensive, even if the old one was longer.
+* Flextensions only shows the assignment's main deadline, and works out extensions from it. If a student's section has a later deadline in Pensive, approve a date after that one: Pensive refuses anything earlier, and the request stays pending with the reason in its action log.
+* To remove an extension, delete it in Pensive.
 
 ## Course Email Settings
 

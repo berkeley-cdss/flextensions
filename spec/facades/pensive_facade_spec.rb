@@ -87,28 +87,69 @@ RSpec.describe PensiveFacade do
     let(:course) { create(:course) }
     let(:link) { CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123') }
     let(:due_date) { Time.zone.parse('2027-01-29 23:59') }
-    let(:grant_url) { "#{api}/grant-extension" }
-    let(:granted) { { status: 200, headers: json, body: { success: true, message: 'ok' }.to_json } }
+    let(:late_due_date) { due_date + 2.days }
+    let(:extensions_url) { "#{api}/extensions" }
+    let(:granted) do
+      { status: 200, headers: json, body: { student: {
+        student_email: 'student@example.com', due_time: '2027-02-01T01:00:00Z', late_due_time: '2027-02-03T01:00:00Z',
+        extension: { extension_id: 'hw1:s1', due_time: '2027-02-01T01:00:00Z', late_due_time: '2027-02-03T01:00:00Z' }
+      } }.to_json }
+    end
 
     before do
-      Assignment.create!(name: 'Homework 1', course_to_lms: link, external_assignment_id: 'hw1', lms_url: hw_url, due_date: due_date)
+      Assignment.create!(name: 'Homework 1', course_to_lms: link, external_assignment_id: 'hw1', lms_url: hw_url,
+                         due_date: due_date, late_due_date: late_due_date)
     end
 
-    def provision(new_due_date)
-      facade.provision_extension('abc123', 'student@example.com', 'hw1', new_due_date.iso8601)
+    def provision(new_due_date, new_late_due_date = nil)
+      facade.provision_extension('abc123', 'student@example.com', 'hw1', new_due_date.iso8601, new_late_due_date&.iso8601)
     end
 
-    it 'sends the stored URL, email and number of days' do
-      stub = stub_request(:post, grant_url)
-             .with(body: { assignment_url: hw_url, student_email: 'student@example.com', num_days: 2 }.to_json)
-             .to_return(granted)
+    def stub_put(**times)
+      stub_request(:put, extensions_url)
+        .with(body: { assignment_url: hw_url, student_email: 'student@example.com', **times }.to_json)
+        .to_return(granted)
+    end
 
-      expect(provision(due_date + 2.days)).to have_attributes(id: nil, student_id: 'student@example.com', num_days: 2)
+    it 'sends the exact times and returns what Pensive set' do
+      stub = stub_put(due_time: '2027-01-31T17:00:00-08:00', late_due_time: '2027-02-02T17:00:00-08:00')
+
+      override = provision(Time.zone.parse('2027-01-31 17:00'), Time.zone.parse('2027-02-02 17:00'))
+
+      expect(stub).to have_been_requested.once
+      expect(override).to have_attributes(id: 'hw1:s1', student_id: 'student@example.com',
+                                          override_due_date: '2027-02-01T01:00:00Z',
+                                          override_late_due_date: '2027-02-03T01:00:00Z')
+    end
+
+    it 'leaves out the late deadline when it is not being extended' do
+      new_due_date = due_date + 1.day
+      stub = stub_put(due_time: new_due_date.iso8601)
+
+      provision(new_due_date, late_due_date)
+
+      expect(stub).to have_been_requested.once
+    end
+
+    it 'leaves out a late deadline that only keeps up with the new due date' do
+      new_due_date = late_due_date + 1.day
+      stub = stub_put(due_time: new_due_date.iso8601)
+
+      provision(new_due_date, new_due_date)
+
+      expect(stub).to have_been_requested.once
+    end
+
+    it 'leaves out the late deadline when the assignment has none' do
+      stub = stub_put(due_time: (due_date + 1.day).iso8601)
+
+      provision(due_date + 1.day)
+
       expect(stub).to have_been_requested.once
     end
 
     it 'resends once after a conflict' do
-      stub = stub_request(:post, grant_url).to_return({ status: 409, headers: json, body: '{}' }, granted)
+      stub = stub_request(:put, extensions_url).to_return({ status: 409, headers: json, body: '{}' }, granted)
 
       provision(due_date + 1.day)
 
@@ -116,52 +157,27 @@ RSpec.describe PensiveFacade do
     end
 
     it "passes on Pensive's reason for refusing" do
-      stub_request(:post, grant_url).to_return(status: 404, headers: json, body: { detail: 'Student not found' }.to_json)
+      stub_request(:put, extensions_url).to_return(status: 400, headers: json, body: { detail: 'due_time is earlier than the deadline' }.to_json)
 
-      expect { provision(due_date + 1.day) }.to raise_error(Lmss::Pensive::RequestError, /Student not found/)
+      expect { provision(due_date + 1.day) }.to raise_error(Lmss::Pensive::RequestError, /due_time is earlier/)
     end
 
     it 'reads the messages out of a validation error' do
-      stub_request(:post, grant_url)
+      stub_request(:put, extensions_url)
         .to_return(status: 422, headers: json, body: { detail: [ { msg: 'Field required' } ] }.to_json)
 
       expect { provision(due_date + 1.day) }.to raise_error(Lmss::Pensive::RequestError, /Field required/)
     end
 
     it 'does not treat an unconfirmed response as success' do
-      stub_request(:post, grant_url).to_return(status: 200, headers: json, body: { success: false }.to_json)
+      stub_request(:put, extensions_url).to_return(status: 200, headers: json, body: { student: nil }.to_json)
 
       expect { provision(due_date + 1.day) }.to raise_error(Lmss::Pensive::RequestError, /did not confirm/)
-    end
-
-    it 'refuses more days than Pensive allows without calling it' do
-      expect { provision(due_date + 366.days) }.to raise_error(PensiveFacade::PensiveAPIError, /between 1 and 365/)
     end
 
     it 'refuses an assignment that was never synced' do
       expect { facade.provision_extension('abc123', 'student@example.com', 'other', due_date.iso8601) }
         .to raise_error(PensiveFacade::PensiveAPIError, /Sync assignments/)
-    end
-  end
-
-  describe '.days_to_reach' do
-    def days(from, to)
-      described_class.days_to_reach(Time.zone.parse(from), Time.zone.parse(to))
-    end
-
-    it 'counts whole days when the time of day is unchanged or earlier' do
-      expect(days('2027-01-29 23:59', '2027-01-31 23:59')).to eq(2)
-      expect(days('2027-01-29 23:59', '2027-01-31 17:00')).to eq(2)
-    end
-
-    it 'rounds up when the new time is later in the day' do
-      expect(days('2027-01-29 10:00', '2027-01-31 23:59')).to eq(3)
-      expect(days('2027-01-29 10:00', '2027-01-29 23:59')).to eq(1)
-    end
-
-    it 'is not thrown off by daylight saving changes' do
-      expect(days('2027-03-13 23:59', '2027-03-14 23:59')).to eq(1)
-      expect(days('2027-11-06 23:59', '2027-11-07 23:59')).to eq(1)
     end
   end
 end
