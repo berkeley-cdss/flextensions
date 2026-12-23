@@ -151,6 +151,48 @@
                     </div>
                 </div>
 
+                <% if PensiveFacade.configured? %>
+                <div class="card rounded-0 mb-4">
+                    <div class="card-header bg-light">
+                        <h2 class="card-title mb-0 h5">Pensive</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <%= hidden_field_tag 'course_settings[enable_pensive]', false, id: nil %>
+                                <%= check_box_tag 'course_settings[enable_pensive]',
+                                                 true,
+                                                 @course.course_settings&.enable_pensive,
+                                                 class: 'form-check-input',
+                                                 id: 'enable-pensive' %>
+                                <label class="form-check-label" for="enable-pensive">Link Pensive class</label>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="pensive-course-url" class="col-sm-4 col-form-label">Course's Pensive URL</label>
+                            <div class="col-sm-8">
+                                <%= url_field_tag 'course_settings[pensive_course_url]',
+                                                  @course.course_settings&.pensive_course_url,
+                                                  class: 'form-control',
+                                                  id: 'pensive-course-url',
+                                                  placeholder: 'https://pensive.com/teacher/classes/abc123',
+                                                  disabled: !@course.course_settings&.enable_pensive %>
+                                <small class="text-muted d-block">
+                                    Paste the link to any page in your Pensive class, and add
+                                    <code><%= PensiveFacade.bot_email %></code><%= copy_to_clipboard_button(PensiveFacade.bot_email, label: 'Copy the Pensive bot email address') %>
+                                    to the class as an <strong>instructor</strong>.
+                                </small>
+                                <small class="text-muted d-block mt-2">
+                                    Pensive extends deadlines by whole days, always moves the late deadline by the same amount,
+                                    and counts from a student's section deadline if their section has its own.
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <% end %>
+
                 <div class="card rounded-0 mb-4">
                     <div class="card-header bg-light">
                         <h2 class="card-title mb-0 h5">Staff Notifications</h2>

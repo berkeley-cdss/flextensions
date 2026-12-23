@@ -47,6 +47,9 @@ module ApplicationHelper
     when 2
       url = "#{course.course_settings.gradescope_course_url}/assignments/#{assignment.external_assignment_id}"
       name = 'Gradescope'
+    when PENSIVE_LMS_ID
+      url = assignment.external_url
+      name = 'Pensive'
     else
       nil
     end

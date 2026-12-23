@@ -324,6 +324,9 @@ class Request < ApplicationRecord
       when GradescopeFacade
         course_id = course.gradescope_id
         user_id = user.email
+      when PensiveFacade
+        course_id = course.pensive_id
+        user_id = user.email
       else
         raise "Unsupported LMS Facade: #{lms_facade.class.name}"
       end

@@ -53,7 +53,12 @@ class SyncAllCourseAssignmentsJob < ApplicationJob
     # occurrence.
     record_sync_failure(course_to_lms, :recent_assignment_sync, e,
                         message: self.class.gradescope_auth_error_message)
-    report_gradescope_auth_error(e, course_to_lms, sync_user)
+    report_lms_auth_error(e, course_to_lms, sync_user, component: 'gradescope')
+    nil
+  rescue Lmss::Pensive::AuthenticationError => e
+    # As above. These messages are already written for instructors.
+    record_sync_failure(course_to_lms, :recent_assignment_sync, e)
+    report_lms_auth_error(e, course_to_lms, sync_user, component: 'pensive')
     nil
   rescue StandardError => e
     record_sync_failure(course_to_lms, :recent_assignment_sync, e)
@@ -69,28 +74,28 @@ class SyncAllCourseAssignmentsJob < ApplicationJob
       "Please add #{bot_email} as a TA in your Gradescope course, then sync again."
   end
 
-  # Reports a Gradescope authentication failure to the Rails error reporter
+  # Reports a bot account's authentication failure to the Rails error reporter
   # (and through it Faultline). Faultline has no message-only capture, so the
   # exception itself is reported, with the course/user linked via the context hash (each key becomes a Faultline
   # error-context row). Runs while handling that error, so it must not raise.
-  def report_gradescope_auth_error(error, course_to_lms, sync_user)
+  def report_lms_auth_error(error, course_to_lms, sync_user, component:)
     course = course_to_lms&.course
     Rails.error.report(
       error,
       handled: true,
       severity: :warning,
       context: {
-        component: 'gradescope',
+        component: component,
         operation: 'sync_assignments',
         user_id: sync_user&.id,
         user_email: sync_user&.email,
         course_id: course&.id,
         course_name: course&.course_name,
-        gradescope_course_id: course_to_lms&.external_course_id
+        "#{component}_course_id": course_to_lms&.external_course_id
       }
     )
   rescue StandardError => e
-    Rails.logger.error "Failed to report Gradescope auth error: #{e.message}"
+    Rails.logger.error "Failed to report #{component} auth error: #{e.message}"
   end
 
   # Sync a single assignment
@@ -103,6 +108,7 @@ class SyncAllCourseAssignmentsJob < ApplicationJob
     assignment.due_date = lms_assignment.due_date
     assignment.late_due_date = lms_assignment.late_due_date
     assignment.external_assignment_id = lms_assignment.id
+    assignment.lms_url = lms_assignment.url
 
     if assignment.new_record?
       results[:added_assignments] += 1

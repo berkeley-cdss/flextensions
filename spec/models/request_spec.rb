@@ -1007,6 +1007,22 @@ RSpec.describe Request, type: :model do
       expect(request.errors[:base].join(' ')).to include('Unsupported LMS Facade: Object')
     end
 
+    context 'with Pensive facade' do
+      let(:pensive_facade) { PensiveFacade.new }
+
+      it 'identifies the student by email and approves although Pensive returns no extension id' do
+        CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123')
+        override = Lmss::Pensive::Override.new(student_email: user.email, num_days: 2)
+        allow(pensive_facade).to receive(:provision_extension).and_return(override)
+
+        expect(request.approve(pensive_facade, instructor)).to be(true)
+
+        expect(pensive_facade).to have_received(:provision_extension)
+          .with('abc123', user.email, assignment.external_assignment_id, request.requested_due_date.iso8601, anything)
+        expect(request.reload).to have_attributes(status: 'approved', external_extension_id: nil)
+      end
+    end
+
     context 'with Gradescope facade' do
       let(:gradescope_facade) { GradescopeFacade.new }
       let(:gs_override) { instance_double(Lmss::Gradescope::Override, id: 'gs-override-1') }

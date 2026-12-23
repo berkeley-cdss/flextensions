@@ -14,6 +14,12 @@ export default class extends Controller {
       gradescopeToggle.addEventListener('change', this.toggleGradescopeFields.bind(this));
     }
 
+    this.togglePensiveFields();
+    const pensiveToggle = document.getElementById('enable-pensive');
+    if (pensiveToggle) {
+      pensiveToggle.addEventListener('change', this.togglePensiveFields.bind(this));
+    }
+
     const emailToggle = document.getElementById('enable-email');
     if (emailToggle) {
       emailToggle.addEventListener('change', this.toggleEmailFields.bind(this));
@@ -32,6 +38,15 @@ export default class extends Controller {
     if (gradescopeToggle && gradescopeCourseUrlField) {
       const isEnabled = gradescopeToggle.checked;
       gradescopeCourseUrlField.disabled = !isEnabled;
+    }
+  }
+
+  togglePensiveFields() {
+    const pensiveToggle = document.getElementById('enable-pensive');
+    const pensiveCourseUrlField = document.getElementById('pensive-course-url');
+
+    if (pensiveToggle && pensiveCourseUrlField) {
+      pensiveCourseUrlField.disabled = !pensiveToggle.checked;
     }
   }
 

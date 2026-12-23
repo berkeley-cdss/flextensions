@@ -38,6 +38,14 @@ class Lms < ApplicationRecord
     end
   end
 
+  def self.PENSIVE_LMS
+    @pensive_lms ||= find_or_create_by!(id: PENSIVE_LMS_ID) do |lms|
+      lms.lms_name = 'Pensive'
+      lms.lms_base_url = 'https://pensive.com'
+      lms.use_auth_token = false
+    end
+  end
+
   # Asserts that the Canvas LMS row exists (creating it if necessary) and
   # caches the table's rows in memory. Called once at boot, not per request.
   def self.preload!
@@ -58,6 +66,8 @@ class Lms < ApplicationRecord
       CanvasFacade
     when GRADESCOPE_LMS_ID
       GradescopeFacade
+    when PENSIVE_LMS_ID
+      PensiveFacade
     else
       raise "Unsupported LMS ID: #{id}"
     end

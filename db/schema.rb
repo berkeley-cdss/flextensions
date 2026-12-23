@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -30,6 +30,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_000001) do
     t.string "name"
     t.datetime "release_date"
     t.datetime "updated_at", null: false
+    t.string "lms_url"
     t.index ["course_id"], name: "index_assignments_on_course_id"
   end
 
@@ -113,6 +114,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_000001) do
     t.string "reply_email"
     t.string "slack_webhook_url"
     t.datetime "updated_at", null: false
+    t.boolean "enable_pensive", default: false, null: false
+    t.string "pensive_course_url"
     t.index ["course_id"], name: "index_course_settings_on_course_id", unique: true
   end
 

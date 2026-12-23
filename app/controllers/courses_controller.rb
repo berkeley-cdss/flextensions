@@ -191,6 +191,8 @@ class CoursesController < ApplicationController
       :enable_extensions,
       :enable_gradescope,
       :gradescope_course_url,
+      :enable_pensive,
+      :pensive_course_url,
       :enable_slack_webhook_url,
       :slack_webhook_url,
       :pending_notification_frequency,

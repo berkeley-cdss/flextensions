@@ -233,6 +233,33 @@ RSpec.describe CoursesController, type: :controller do
       expect(settings.gradescope_course_url).to eq('https://www.gradescope.com/courses/123456')
     end
 
+    it 'saves the Pensive class link' do
+      patch :update, params: {
+        id: course.id,
+        course: { course_name: 'Test Course' },
+        course_settings: { enable_pensive: 'true', pensive_course_url: 'https://pensive.com/teacher/classes/abc123' }
+      }
+
+      expect(course.reload.course_settings.enable_pensive).to be true
+      expect(course.pensive_id).to eq('abc123')
+    end
+
+    context 'when showing the Pensive card' do
+      render_views
+
+      it 'names the configured bot account' do
+        allow(PensiveFacade).to receive_messages(bot_email: 'pensive-bot@example.com', api_key: 'key')
+        get :edit, params: { id: course.id }
+        expect(response.body).to include('Link Pensive class', 'pensive-bot@example.com')
+      end
+
+      it 'is hidden until a bot account is configured' do
+        allow(PensiveFacade).to receive_messages(bot_email: nil, api_key: nil)
+        get :edit, params: { id: course.id }
+        expect(response.body).not_to include('Link Pensive class')
+      end
+    end
+
     it 'sends a Slack ping when the webhook is newly enabled' do
       expect(SlackNotifier).to receive(:notify).and_return(true)
 
