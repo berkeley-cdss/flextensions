@@ -157,6 +157,14 @@ RSpec.describe PensiveFacade do
       expect { provision(due_date + 1.day) }.to raise_error(Lmss::Pensive::RequestError, /did not confirm/)
     end
 
+    it 'refuses an assignment left over from a previously linked class' do
+      link.update!(external_course_id: 'newclass')
+
+      expect { facade.provision_extension('newclass', 'student@example.com', 'hw1', due_date.iso8601) }
+        .to raise_error(PensiveFacade::PensiveAPIError, /different Pensive class/)
+      expect(a_request(:any, /pensive/)).not_to have_been_made
+    end
+
     it 'refuses an assignment that was never synced' do
       expect { facade.provision_extension('abc123', 'student@example.com', 'other', due_date.iso8601) }
         .to raise_error(PensiveFacade::PensiveAPIError, /Sync assignments/)

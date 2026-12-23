@@ -69,6 +69,13 @@ class PensiveFacade < LmsFacade
                            .find_by(external_assignment_id: assignment_id)
     raise PensiveAPIError, 'This assignment was not found. Sync assignments and try again.' if assignment.nil?
 
+    # After a course switches to another class, assignments from the old one
+    # still have its URL, and the extension would go there.
+    unless assignment.external_url[CourseSettings::PENSIVE_CLASS_URL, :clazz_id] == course_id
+      raise PensiveAPIError, 'This assignment is from a different Pensive class than the one this course is linked to now. ' \
+                             "Sync assignments, then use the linked class's assignment instead."
+    end
+
     assignment
   end
 end
