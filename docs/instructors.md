@@ -158,7 +158,8 @@ If you use Pensive, Flextensions can import its assignments and post approved ex
 A few things to know:
 
 * Approving a request replaces any extension the student already has on that assignment, including one you set in Pensive, even if the old one was longer.
-* Flextensions only shows the assignment's main deadline, and works out extensions from it. If a student's section has a later deadline in Pensive, approve a date after that one: Pensive refuses anything earlier, and the request stays pending with the reason in its action log.
+* If a student's section has its own deadline in Pensive, the request form, the number of days and the auto-approval rules use that deadline. The **Assignments** page still shows the assignment's main deadline.
+* If a student was given an extension in Pensive before their first Flextensions request for that assignment, Flextensions can't tell what their section's deadline was, and uses the assignment's main deadline instead.
 * To remove an extension, delete it in Pensive.
 
 ## Course Email Settings

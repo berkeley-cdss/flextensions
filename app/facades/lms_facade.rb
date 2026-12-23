@@ -43,6 +43,10 @@ class LmsFacade
     raise NotImplementedError
   end
 
+  # Whether the LMS can report a student's own deadline (see StudentDeadline). If
+  # so, the facade implements student_deadline(assignment_url, student_email).
+  def self.student_deadlines? = false
+
   ##
   # It's not clear whether this needs to exist for all facades.
   # Many APIs paginate responses, and we should be able to use 1 method

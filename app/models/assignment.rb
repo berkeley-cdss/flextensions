@@ -40,6 +40,8 @@ class Assignment < ApplicationRecord
   validate :enabled_requires_date_present
 
   delegate :lms_id, to: :course_to_lms
+  # Whether students can have their own deadlines (see StudentDeadline).
+  delegate :student_deadlines?, to: :lms_facade
 
   # Check if there's a pending request for this assignment by a specific user
   def has_pending_request_for_user?(user, course)

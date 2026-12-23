@@ -11,6 +11,11 @@ module RequestsHelper
     "#{assignment.name} [#{assignment.course_to_lms.lms.lms_name}]"
   end
 
+  # How extension_form_controller.js expects original deadlines to be written.
+  def form_deadline(time)
+    time&.strftime('%a, %b %-d, %Y at %-I:%M%P')
+  end
+
   # Builds the `options_for_select` entries for the assignment dropdowns,
   # carrying the original due dates as data attributes for the Stimulus
   # extension-form controller.
@@ -21,8 +26,9 @@ module RequestsHelper
         assignment_option_label(assignment, duplicate_names),
         assignment.id,
         {
-          'data-original-due-date' => assignment.due_date.strftime('%a, %b %-d, %Y at %-I:%M%P'),
-          'data-original-late-due-date' => assignment.late_due_date&.strftime('%a, %b %-d, %Y at %-I:%M%P')
+          'data-original-due-date' => form_deadline(assignment.due_date),
+          'data-original-late-due-date' => form_deadline(assignment.late_due_date),
+          'data-student-deadline-url' => (student_deadline_course_requests_path(course, assignment_id: assignment.id) if assignment.student_deadlines?)
         }
       ]
     end

@@ -49,6 +49,18 @@ class RequestsController < ApplicationController
     @assignments = [ @selected_assignment ]
   end
 
+  # The deadline to show on the request form for one student. Students can only
+  # look up their own.
+  def student_deadline
+    assignment = @course.enabled_assignments.find_by(id: params[:assignment_id])
+    student = @course.staff_user?(current_user) ? User.find_by(id: params[:user_id]) : current_user
+    return head(:not_found) unless assignment && student_enrolled_in_course?(student)
+
+    deadline = StudentDeadline.for(assignment, student)
+    render json: { due_date: helpers.form_deadline(deadline.due_date),
+                   late_due_date: helpers.form_deadline(deadline.late_due_date) }
+  end
+
   def create
     Request.merge_date_and_time!(params[:request])
     @request = @course.requests.new(request_params.merge(user: current_user))
@@ -59,6 +71,7 @@ class RequestsController < ApplicationController
       return
     end
 
+    @request.refresh_student_deadline
     if @request.save
       result = @request.process_created_request(current_user)
       redirect_to result[:redirect_to], notice: result[:notice]
@@ -75,6 +88,7 @@ class RequestsController < ApplicationController
     @request = @course.requests.new(request_params.merge(user: student))
     return render_new_for_student_error unless assignment_in_course?(@request.assignment_id)
 
+    @request.refresh_student_deadline
     reject_other_student_requests(student, @request.assignment_id)
 
     if @request.save
@@ -89,6 +103,7 @@ class RequestsController < ApplicationController
     @request.assign_attributes(request_params)
     return unless ensure_assignment_in_course
 
+    @request.refresh_student_deadline
     if @request.save
       result = @request.process_update(current_user)
       redirect_to result[:redirect_to], notice: result[:notice]

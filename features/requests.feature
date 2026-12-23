@@ -45,6 +45,15 @@ Scenario: Changing "Requested Due Date"/"Assignment" changes Number of Days
     When I select "Homework 2" from "Select Assignment"
     Then I should see "Number of Days: 1"
 
+@javascript
+Scenario: The form switches to the student's own deadline (JS)
+    Given "Homework 1" is in Pensive, where the student's section is due 6 days from now
+    And I'm logged in as a student
+    And I go to the Request Extension page
+    When I select "Homework 1" from "Select Assignment"
+    Then I should see "Original Due Date" formatted as 6 days from now
+    And I should see "Number of Days: 1"
+
 Scenario: Student creates a request and teacher Approves
     Given I'm logged in as a student
     And I go to the Course page

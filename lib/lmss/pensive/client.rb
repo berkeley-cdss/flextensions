@@ -26,6 +26,22 @@ module Lmss
         assignments
       end
 
+      # People wait on this while filling in a form, so it gives up quickly.
+      #
+      # @return [Hash] the student's current deadlines, and extension if any.
+      def student_deadline(assignment_url:, student_email:)
+        body = request do
+          @conn.get('extensions', { assignment_url: assignment_url, student_email: student_email }) do |req|
+            req.options.open_timeout = 3
+            req.options.timeout = 5
+          end
+        end
+        student = body['students']&.first if body.is_a?(Hash)
+        raise RequestError, "Pensive did not return the student's deadline." unless student.is_a?(Hash)
+
+        student
+      end
+
       # Replaces any extension the student has on the assignment, so repeating a
       # request is safe. Without late_due_time, Pensive keeps the student's late
       # deadline, or moves it to due_time if that is later.

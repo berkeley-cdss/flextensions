@@ -481,6 +481,65 @@ RSpec.describe RequestsController, type: :controller do
     end
   end
 
+  describe "with the student's own deadline" do
+    let(:pensive_link) { CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123') }
+    let(:due_date) { Time.zone.parse('2027-01-29 23:59') }
+    let(:section_due_date) { due_date + 2.days }
+    let(:assignment) do
+      Assignment.create!(name: 'HW', course_to_lms: pensive_link, external_assignment_id: 'hw1', enabled: true, due_date: due_date)
+    end
+    let(:other_student) { create(:user, name: 'Other') }
+
+    before do
+      allow(StudentDeadline).to receive(:for).with(assignment, user)
+                                             .and_return(StudentDeadline.new(due_date: section_due_date, late_due_date: nil))
+    end
+
+    it 'returns it for the request form' do
+      get :student_deadline, params: { course_id: course.id, assignment_id: assignment.id }
+
+      expect(response.parsed_body).to eq('due_date' => 'Sun, Jan 31, 2027 at 11:59pm', 'late_due_date' => nil)
+    end
+
+    it "does not let a student look up someone else's" do
+      get :student_deadline, params: { course_id: course.id, assignment_id: assignment.id, user_id: other_student.id }
+
+      expect(StudentDeadline).to have_received(:for).with(assignment, user)
+    end
+
+    it 'lets staff look up students in the course only' do
+      session[:user_id] = instructor.canvas_uid
+      Enrollment.create!(user: instructor, course: course, role: 'teacher')
+
+      get :student_deadline, params: { course_id: course.id, assignment_id: assignment.id, user_id: user.id }
+      expect(response).to have_http_status(:ok)
+
+      get :student_deadline, params: { course_id: course.id, assignment_id: assignment.id, user_id: other_student.id }
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it 'saves it on a new request' do
+      post :create, params: { course_id: course.id, request: { assignment_id: assignment.id, reason: 'r',
+                                                              requested_due_date: '2027-02-01', due_time: '23:59' } }
+
+      expect(Request.last).to have_attributes(student_due_date: section_due_date, extension_days: 1)
+    end
+
+    context 'when staff review the request' do
+      render_views
+
+      it "shows it next to the assignment's main due date" do
+        session[:user_id] = instructor.canvas_uid
+        Enrollment.create!(user: instructor, course: course, role: 'teacher')
+        request.update!(requested_due_date: due_date + 3.days, student_due_date: section_due_date)
+
+        get :show, params: { course_id: course.id, id: request.id }
+
+        expect(response.body).to include('Sun, Jan 31, 2027 11:59pm', 'main due date, Fri, Jan 29, 2027 11:59pm')
+      end
+    end
+  end
+
   describe 'GET #edit' do
     let(:assignment) do
       Assignment.create!(
@@ -779,7 +838,7 @@ RSpec.describe RequestsController, type: :controller do
       )
 
       fake_lms_user_facade = instance_double(CanvasFacade)
-      fake_lms_facade = class_double(CanvasFacade, from_user: fake_lms_user_facade)
+      fake_lms_facade = class_double(CanvasFacade, student_deadlines?: false, from_user: fake_lms_user_facade)
       allow_any_instance_of(Assignment).to receive(:lms_facade).and_return(fake_lms_facade)
       allow_any_instance_of(Request).to receive(:approve) do |request_record, _lms_user_facade, processed_user|
         request_record.update!(status: 'approved', last_processed_by_user_id: processed_user.id)

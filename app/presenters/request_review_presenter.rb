@@ -50,15 +50,15 @@ class RequestReviewPresenter
   # The late due date that would be set on the assignment if this request is
   # approved, or nil when it cannot be calculated or the request can't be approved.
   def new_late_due_date
-    return nil unless @request.requested_due_date.present? && @request.assignment&.due_date.present?
+    return nil unless @request.requested_due_date.present? && @request.original_due_date.present?
     return nil unless @request.extends_current_deadline?
 
     @request.calculate_new_late_due_date
   end
 
-  # Whether the request was submitted after the assignment's original due date.
+  # Whether the request was submitted after the student's original due date.
   def submitted_after_deadline?
-    due_date = @request.assignment&.due_date
+    due_date = @request.original_due_date
     due_date.present? && @request.created_at > due_date
   end
 
@@ -79,7 +79,7 @@ class RequestReviewPresenter
 
   # The student's due date for this assignment, counting approved extensions.
   def current_due_date
-    current_extension&.requested_due_date || @request.assignment&.due_date
+    current_extension&.requested_due_date || @request.original_due_date
   end
 
   # Whether the request was submitted after the student's current due date,

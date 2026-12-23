@@ -49,16 +49,22 @@ class AssignmentDateCalculator
   # Returns nil if the assignment has no late due date.
   # @return [DateTime, nil]
   def late_due_date
-    original_late_due_date = assignment.late_due_date
+    original_late_due_date = request.original_late_due_date
     return nil if original_late_due_date.blank?
 
     if course_settings.extend_late_due_date
       # Shift the late due date by the same delta as the extension
-      extension_delta = request.requested_due_date - assignment.due_date
+      extension_delta = request.requested_due_date - request.original_due_date
       original_late_due_date + extension_delta
     else
       # Return the later of the original late due date and the new extended due date
       [ original_late_due_date, request.requested_due_date ].max
     end
+  end
+
+  # Whether the late due date moves further than it has to, rather than staying
+  # put or only keeping up with the new due date.
+  def extends_late_due_date?
+    late_due_date.present? && late_due_date > [ request.original_late_due_date, due_date ].max
   end
 end

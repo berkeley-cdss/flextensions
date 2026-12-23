@@ -36,7 +36,7 @@ class RequestCsvPresenter
       request.user&.name,
       request.user&.student_id,
       request.created_at,
-      request.assignment&.due_date,
+      request.original_due_date,
       request.requested_due_date,
       request.status
     ].map { |value| sanitize_cell(value) }

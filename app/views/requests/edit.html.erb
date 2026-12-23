@@ -32,8 +32,8 @@
                         assignment_option_label(@selected_assignment, @course.duplicate_assignment_names),
                         @selected_assignment.id,
                         {
-                          "data-original-due-date" => @selected_assignment.due_date.strftime('%a, %b %-d, %Y at %-I:%M %p'),
-                          "data-original-late-due-date" => @selected_assignment&.late_due_date&.strftime('%a, %b %-d, %Y at %-I:%M %p')
+                          "data-original-due-date" => @request.original_due_date.strftime('%a, %b %-d, %Y at %-I:%M %p'),
+                          "data-original-late-due-date" => @request.original_late_due_date&.strftime('%a, %b %-d, %Y at %-I:%M %p')
                         }
                       ]
                     ],
@@ -54,10 +54,10 @@
               
               <div class="row">
                 <div class="col-md-6 mb-2">
-                  <p><strong>Original Due Date: </strong><span id="due-date"><%= @selected_assignment.due_date.strftime('%a, %b %-d, %Y %-I:%M%P') if @selected_assignment %></span></p>
+                  <p><strong>Original Due Date: </strong><span id="due-date"><%= @request.original_due_date.strftime('%a, %b %-d, %Y %-I:%M%P') if @selected_assignment %></span></p>
                 </div>
                 <div class="col-md-6 mb-2">
-                  <p><strong>Original Late Due Date: </strong><span id="late-due-date"><%= @selected_assignment&.late_due_date&.strftime('%a, %b %-d, %Y %-I:%M%P') || 'N/A' if @selected_assignment %></span></p>
+                  <p><strong>Original Late Due Date: </strong><span id="late-due-date"><%= @request.original_late_due_date&.strftime('%a, %b %-d, %Y %-I:%M%P') || 'N/A' if @selected_assignment %></span></p>
                 </div>
               </div>
             </div>
@@ -65,7 +65,7 @@
             <div class="mb-4">
               <div class="row">
                 <div class="col-md-6 mb-3">
-                  <%= f.hidden_field :due_time, value: (@selected_assignment.due_date.strftime('%H:%M') if @selected_assignment) %>
+                  <%= f.hidden_field :due_time, value: (@request.original_due_date.strftime('%H:%M') if @selected_assignment) %>
                   <%= f.label :requested_due_date, class: "form-label", for: "edit-request-requested-due-date" do %>
                     Requested Due Date<span class="text-danger ms-1" aria-hidden="true"><strong>*</strong></span><span class="visually-hidden"> (required)</span>
                   <% end %>
@@ -75,7 +75,7 @@
                     required: true,
                     data: { 
                       extension_form_target: "dueDateInput",
-                      "original-due-date" => (@selected_assignment.due_date.strftime('%Y-%m-%d') if @selected_assignment),
+                      "original-due-date" => (@request.original_due_date.strftime('%Y-%m-%d') if @selected_assignment),
                       action: "input->extension-form#updateDays"
                     } %>
                 </div>

@@ -12,6 +12,8 @@
 #  reason                    :text
 #  requested_due_date        :datetime
 #  status                    :enum             default("pending"), not null
+#  student_due_date          :datetime
+#  student_late_due_date     :datetime
 #  created_at                :datetime         not null
 #  updated_at                :datetime         not null
 #  assignment_id             :bigint           not null
@@ -1021,6 +1023,20 @@ RSpec.describe Request, type: :model do
           .with('abc123', user.email, assignment.external_assignment_id, request.requested_due_date.iso8601, anything)
         expect(request.reload).to have_attributes(status: 'approved', external_extension_id: 'hw1:s1')
       end
+
+      it 'sends the late deadline only when it is being extended' do
+        assignment.update!(late_due_date: assignment.due_date + 10.days)
+        allow(pensive_facade).to receive(:provision_extension).and_return(nil)
+
+        course.course_settings.update!(extend_late_due_date: false)
+        described_class.find(request.id).approve(pensive_facade, instructor)
+        expect(pensive_facade).to have_received(:provision_extension).with(any_args, nil)
+
+        course.course_settings.update!(extend_late_due_date: true)
+        extended = described_class.find(request.id)
+        extended.approve(pensive_facade, instructor)
+        expect(pensive_facade).to have_received(:provision_extension).with(any_args, extended.calculate_new_late_due_date.iso8601)
+      end
     end
 
     context 'with Gradescope facade' do
@@ -1275,7 +1291,7 @@ RSpec.describe Request, type: :model do
   end
 
   describe '#approve_by' do
-    let(:lms_facade) { class_double(CanvasFacade) }
+    let(:lms_facade) { class_double(CanvasFacade, student_deadlines?: false) }
     let(:user_facade) { instance_double(CanvasFacade) }
 
     it 'provisions through the assignment LMS facade on behalf of the acting user' do
@@ -1677,6 +1693,61 @@ RSpec.describe Request, type: :model do
 
       expect { request.send_submission_confirmation }.not_to raise_error
       expect(Rails.error).to have_received(:report).with(an_instance_of(StandardError), hash_including(handled: true))
+    end
+  end
+
+  describe "with the student's own deadline" do
+    let(:link) { CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123') }
+    let(:main_due_date) { Time.zone.parse('2027-01-29 23:59') }
+    let(:section_due_date) { main_due_date + 2.days }
+    let(:pensive_assignment) do
+      Assignment.create!(name: 'HW', course_to_lms: link, external_assignment_id: 'hw1', enabled: true,
+                         due_date: main_due_date, late_due_date: main_due_date + 5.days)
+    end
+    let(:pensive_request) do
+      described_class.create!(user: user, course: course, assignment: pensive_assignment, reason: 'r',
+                              requested_due_date: main_due_date + 3.days)
+    end
+
+    def stub_deadline(due_date, late_due_date = pensive_assignment.late_due_date)
+      allow(StudentDeadline).to receive(:for).and_return(StudentDeadline.new(due_date: due_date, late_due_date: late_due_date))
+    end
+
+    it 'counts days and the late deadline from it' do
+      stub_deadline(section_due_date, main_due_date + 4.days)
+      pensive_request.refresh_student_deadline
+      pensive_request.save!
+
+      expect(pensive_request.extension_days).to eq(1)
+      expect(pensive_request.calculate_new_late_due_date).to eq(main_due_date + 5.days)
+      expect(pensive_request.email_template_mapping['original_due_date']).to include('Jan 31')
+      pensive_request.update!(status: 'approved')
+      expect(described_class.total_approved_late_days_by_user(course)[user.id]).to eq(1)
+    end
+
+    it 'stores nothing when it matches, so the request follows the assignment' do
+      stub_deadline(main_due_date)
+      pensive_request.refresh_student_deadline
+      pensive_request.save!
+      expect(pensive_request).to have_attributes(student_due_date: nil, student_late_due_date: nil)
+
+      pensive_assignment.update!(due_date: main_due_date + 1.day)
+      expect(pensive_request.reload.original_due_date).to eq(main_due_date + 1.day)
+    end
+
+    it 'does not look anything up for other LMSs' do
+      expect(StudentDeadline).not_to receive(:for)
+      request.refresh_student_deadline
+      expect(request.student_due_date).to be_nil
+    end
+
+    it 'checks again when staff approve, and refuses a date that is no longer later' do
+      stub_deadline(main_due_date + 4.days)
+      expect_any_instance_of(PensiveFacade).not_to receive(:provision_extension) # rubocop:disable RSpec/AnyInstance
+
+      expect(pensive_request.approve_by(instructor)).to be(false)
+      expect(pensive_request.errors.full_messages.to_sentence).to include("student's current due date (Tue, Feb 2")
+      expect(pensive_request.reload).to have_attributes(status: 'pending', student_due_date: main_due_date + 4.days)
     end
   end
 

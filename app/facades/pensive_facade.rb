@@ -23,6 +23,8 @@ class PensiveFacade < LmsFacade
     new
   end
 
+  def self.student_deadlines? = true
+
   # Synced assignments store the URL Pensive gave us (see Assignment#external_url),
   # which varies by assignment type. This is the general form.
   def self.assignment_url(base_url, external_course_id, external_assignment_id)
@@ -35,6 +37,14 @@ class PensiveFacade < LmsFacade
     client.list_assignments(course_id).map { |data| Lmss::Pensive::Assignment.new(data) }
   end
 
+  # The deadline that applies to a student now: their extension's if they have
+  # one, otherwise their section's or the assignment's.
+  #
+  # @return [Lmss::Pensive::Override] without an id if they have no extension.
+  def student_deadline(assignment_url, student_email)
+    Lmss::Pensive::Override.new(client.student_deadline(assignment_url: assignment_url, student_email: student_email))
+  end
+
   # Sets the student's extension, replacing any they already have on the
   # assignment, including one set in Pensive.
   #
@@ -42,7 +52,8 @@ class PensiveFacade < LmsFacade
   # @param  [String] student_email email of a student on the Pensive roster.
   # @param  [String] assignment_id the Pensive assignment id.
   # @param  [String] new_due_date the approved due date, with a UTC offset.
-  # @param  [String] new_late_due_date the late deadline, or nil for none.
+  # @param  [String] new_late_due_date the late deadline, or nil to leave it to
+  #   Pensive: the student's own, or the new due date if that is later.
   # @return [Lmss::Pensive::Override]
   # @raise  if Pensive did not confirm the extension.
   def provision_extension(course_id, student_email, assignment_id, new_due_date, new_late_due_date = nil)
@@ -51,7 +62,7 @@ class PensiveFacade < LmsFacade
       assignment_url: assignment.external_url,
       student_email: student_email,
       due_time: new_due_date,
-      late_due_time: (new_late_due_date if extends_late_deadline?(assignment, new_due_date, new_late_due_date))
+      late_due_time: new_late_due_date
     )
     Lmss::Pensive::Override.new(student)
   end
@@ -60,17 +71,6 @@ class PensiveFacade < LmsFacade
 
   def client
     @client ||= Lmss::Pensive::Client.new(self.class.api_key)
-  end
-
-  # Whether the late deadline goes past where Pensive leaves it by default: the
-  # student's own late deadline, or the new due date if that is later. When it
-  # does not, it must not be sent. It comes from the assignment's main deadline,
-  # so it could extend a section whose late deadline is earlier.
-  def extends_late_deadline?(assignment, new_due_date, new_late_due_date)
-    return false if new_late_due_date.nil?
-
-    default = [ assignment.late_due_date, Time.zone.parse(new_due_date) ].compact.max
-    Time.zone.parse(new_late_due_date) > default
   end
 
   def synced_assignment(course_id, assignment_id)
