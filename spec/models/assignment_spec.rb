@@ -6,6 +6,7 @@
 #  due_date               :datetime
 #  enabled                :boolean          default(FALSE)
 #  late_due_date          :datetime
+#  lms_url                :string
 #  name                   :string
 #  release_date           :datetime
 #  created_at             :datetime         not null

@@ -14,6 +14,7 @@
 #  enable_extensions                  :boolean          default(FALSE)
 #  enable_gradescope                  :boolean          default(FALSE)
 #  enable_min_hours_before_deadline   :boolean          default(TRUE), not null
+#  enable_pensive                     :boolean          default(FALSE), not null
 #  enable_slack_webhook_url           :boolean
 #  extend_late_due_date               :boolean          default(TRUE), not null
 #  gradescope_course_url              :string
@@ -21,6 +22,7 @@
 #  min_hours_before_deadline          :integer          default(0), not null
 #  pending_notification_email         :string
 #  pending_notification_frequency     :string
+#  pensive_course_url                 :string
 #  reply_email                        :string
 #  slack_webhook_url                  :string
 #  created_at                         :datetime         not null
@@ -93,11 +95,13 @@ class CourseSettings < ApplicationRecord
   before_save -> { self.pending_notification_email = nil if pending_notification_frequency.nil? }
 
   validate :gradescope_url_is_valid, if: :enable_gradescope?
+  validate :pensive_url_is_valid, if: :enable_pensive?
   validate :cc_course_staff_requires_reply_email, if: :cc_course_staff?
   validates :pending_notification_frequency, inclusion: { in: VALID_NOTIFICATION_FREQUENCIES }, allow_nil: true
   validates :pending_notification_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP },
                                          if: -> { pending_notification_frequency.present? }
   after_save :create_or_update_gradescope_link
+  after_save :create_or_update_pensive_link
 
   scope :with_pending_notifications, ->(frequency) {
     where(pending_notification_frequency: frequency)
@@ -169,6 +173,24 @@ class CourseSettings < ApplicationRecord
       course_to_lms.external_course_id = gradescope_course_id
       course_to_lms.save!
     end
+  end
+
+  # Any page inside the class works: only the class id is used.
+  PENSIVE_CLASS_URL = %r{\Ahttps://(?:www\.)?pensive\.com/(?:[^\s?#]+/)?classes/(?<clazz_id>[\w-]+)(?:[/?#]\S*)?\z}
+
+  def create_or_update_pensive_link
+    return unless enable_pensive
+
+    CourseToLms.find_or_initialize_by(course_id: course.id, lms_id: Lms.PENSIVE_LMS.id).tap do |course_to_lms|
+      course_to_lms.external_course_id = pensive_course_url[PENSIVE_CLASS_URL, :clazz_id]
+      course_to_lms.save!
+    end
+  end
+
+  def pensive_url_is_valid
+    return if pensive_course_url&.match?(PENSIVE_CLASS_URL)
+
+    errors.add(:pensive_course_url, 'must be a page in your Pensive class, like https://pensive.com/teacher/classes/abc123')
   end
 
   def cc_course_staff_requires_reply_email

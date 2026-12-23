@@ -61,4 +61,10 @@ class AssignmentDateCalculator
       [ original_late_due_date, request.requested_due_date ].max
     end
   end
+
+  # Whether the late due date moves further than it has to, rather than staying
+  # put or only keeping up with the new due date.
+  def extends_late_due_date?
+    late_due_date.present? && late_due_date > [ assignment.late_due_date, due_date ].max
+  end
 end

@@ -7,6 +7,7 @@
 #  due_date               :datetime
 #  enabled                :boolean          default(FALSE)
 #  late_due_date          :datetime
+#  lms_url                :string
 #  name                   :string
 #  release_date           :datetime
 #  created_at             :datetime         not null
@@ -62,6 +63,7 @@ class Assignment < ApplicationRecord
   # base URL and external ids and lets the facade assemble the link.
   def external_url
     return unless course_to_lms
+    return lms_url if lms_url.present?
 
     lms_facade.assignment_url(
       course_to_lms.lms.lms_base_url,

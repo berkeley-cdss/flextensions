@@ -11,6 +11,7 @@
 #  enable_extensions                  :boolean          default(FALSE)
 #  enable_gradescope                  :boolean          default(FALSE)
 #  enable_min_hours_before_deadline   :boolean          default(TRUE), not null
+#  enable_pensive                     :boolean          default(FALSE), not null
 #  enable_slack_webhook_url           :boolean
 #  extend_late_due_date               :boolean          default(TRUE), not null
 #  gradescope_course_url              :string
@@ -18,6 +19,7 @@
 #  min_hours_before_deadline          :integer          default(0), not null
 #  pending_notification_email         :string
 #  pending_notification_frequency     :string
+#  pensive_course_url                 :string
 #  reply_email                        :string
 #  slack_webhook_url                  :string
 #  created_at                         :datetime         not null
@@ -218,6 +220,39 @@ RSpec.describe CourseSettings, type: :model do
         course_settings.gradescope_course_url = 'invalid_url'
         expect(course_settings).to be_valid
       end
+    end
+  end
+
+  describe 'linking a Pensive class' do
+    def link_with(url)
+      course_settings.update(enable_pensive: true, pensive_course_url: url)
+    end
+
+    it 'takes the class id from the URL of any page in the class' do
+      [
+        'https://pensive.com/teacher/classes/abc123',
+        'https://www.pensive.com/teacher/classes/abc123/',
+        'https://pensive.com/teacher/classes/abc123/my-assignments/exams/mt1?tab=grades'
+      ].each do |url|
+        expect(link_with(url)).to be(true), url
+        expect(course.pensive_id).to eq('abc123')
+      end
+      expect(CourseToLms.where(course: course, lms_id: PENSIVE_LMS_ID).count).to eq(1)
+    end
+
+    it 'rejects URLs without a Pensive class' do
+      [ nil, '', 'https://pensive.com/teacher/classes/', 'https://example.com/teacher/classes/abc123',
+        "https://pensive.com/teacher/classes/abc123\njavascript:alert(1)" ].each do |url|
+        expect(link_with(url)).to be(false), url.inspect
+        expect(course_settings.errors[:pensive_course_url]).to be_present
+      end
+    end
+
+    it 'does nothing while Pensive is off' do
+      course_settings # Creating the course also links it to Canvas.
+
+      expect { course_settings.update!(enable_pensive: false, pensive_course_url: 'nonsense') }
+        .not_to change(CourseToLms, :count)
     end
   end
 

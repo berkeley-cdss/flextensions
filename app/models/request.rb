@@ -315,6 +315,7 @@ class Request < ApplicationRecord
     end
 
     using = " using #{via.name}'s access" if via
+    send_late_due_date = true
 
     begin
       case lms_facade
@@ -324,6 +325,13 @@ class Request < ApplicationRecord
       when GradescopeFacade
         course_id = course.gradescope_id
         user_id = user.email
+      when PensiveFacade
+        course_id = course.pensive_id
+        user_id = user.email
+        # Pensive keeps the student's own late deadline unless it is sent one.
+        # Flextensions only knows the assignment's, which could be later than
+        # their section's.
+        send_late_due_date = date_calculator.extends_late_due_date?
       else
         raise "Unsupported LMS Facade: #{lms_facade.class.name}"
       end
@@ -334,7 +342,7 @@ class Request < ApplicationRecord
         user_id,
         assignment.external_assignment_id,
         dates[:due_date].iso8601,
-        dates[:late_due_date]&.iso8601
+        (dates[:late_due_date]&.iso8601 if send_late_due_date)
       )
       # A facade that returns nothing has not confirmed the extension exists.
       raise LmsFacade::LmsAPIError, 'The LMS did not confirm that the extension was created' if override.nil?

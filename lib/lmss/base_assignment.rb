@@ -5,5 +5,7 @@ module Lmss
     def release_date = raise(NotImplementedError)
     def due_date = raise(NotImplementedError)
     def late_due_date = raise(NotImplementedError)
+    # Only for LMSs whose assignment URLs cannot be built from ids.
+    def url = nil
   end
 end

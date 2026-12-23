@@ -28,7 +28,7 @@ On the **Courses** page, click a blue course name (e.g., **CS 161**, **CS 168**)
 
 ### Syncing Assignments
 
-If you have added new assignments in Canvas (or Gradescope, if configured), you can click **Sync Assignments** to import the latest assignments into Flextensions.
+If you have added new assignments in Canvas (or Gradescope or Pensive, if configured), you can click **Sync Assignments** to import the latest assignments into Flextensions.
 
 #### Moving a deadline
 
@@ -146,6 +146,20 @@ If you use Gradescope for grading, you can integrate it with Flextensions to aut
 * Paste the URL of your Gradescope course into the **Gradescope Course URL** field in the Settings tab.
 * Click **Save Settings** to enable the integration.
 * Sync assignments to pull in the latest data from Gradescope.
+
+## Pensive Integration
+
+If you use Pensive, Flextensions can import its assignments and post approved extensions to it. On the **Course Details** page:
+
+* Turn on **Link Pensive class** and paste the URL of any page in your Pensive class.
+* Add the email address shown there to your Pensive class as an **instructor**.
+* Save, then sync assignments.
+
+A few things to know:
+
+* Approving a request replaces any extension the student already has on that assignment, including one you set in Pensive, even if the old one was longer.
+* Flextensions only shows the assignment's main deadline, and works out extensions from it. If a student's section has a later deadline in Pensive, approve a date after that one: Pensive refuses anything earlier, and the request stays pending with the reason in its action log.
+* To remove an extension, delete it in Pensive.
 
 ## Course Email Settings
 
@@ -271,6 +285,7 @@ Flextensions supports integrations with:
 * Slack Webhooks
 * Google Sheets
 * Gradescope
+* Pensive
 
 ---
 

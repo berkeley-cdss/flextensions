@@ -210,6 +210,36 @@ RSpec.describe SyncAllCourseAssignmentsJob, type: :job do
       end
     end
 
+    context 'with a Pensive class' do
+      let(:pensive_link) { create(:course_to_lms, course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123') }
+      let(:pensive_facade_double) { instance_double(PensiveFacade) }
+
+      before { allow(PensiveFacade).to receive(:from_user).and_return(pensive_facade_double) }
+
+      it "stores each assignment's dates and Pensive URL" do
+        url = 'https://pensive.com/teacher/classes/abc123/my-assignments/exams/mt1'
+        allow(pensive_facade_double).to receive(:get_all_assignments).with('abc123').and_return([
+          Lmss::Pensive::Assignment.new('assignment_id' => 'mt1', 'name' => 'Midterm', 'assignment_url' => url,
+                                        'due_time' => '2027-01-30T07:59:00Z')
+        ])
+
+        described_class.perform_now(pensive_link.id, sync_user.id)
+
+        assignment = Assignment.find_by!(course_to_lms: pensive_link)
+        expect(assignment).to have_attributes(name: 'Midterm', external_assignment_id: 'mt1', external_url: url,
+                                              due_date: Time.utc(2027, 1, 30, 7, 59))
+      end
+
+      it 'shows staff why the bot account was refused, without raising' do
+        allow(pensive_facade_double).to receive(:get_all_assignments)
+          .and_raise(Lmss::Pensive::AuthenticationError, 'Please add the bot')
+
+        expect { described_class.perform_now(pensive_link.id, sync_user.id) }.not_to raise_error
+
+        expect(pensive_link.reload.recent_assignment_sync['error']).to eq('Please add the bot')
+      end
+    end
+
     context 'when the LMS request fails' do
       before do
         allow(canvas_facade_double).to receive(:get_all_assignments)
