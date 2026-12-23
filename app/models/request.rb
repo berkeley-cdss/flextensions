@@ -12,6 +12,8 @@
 #  reason                    :text
 #  requested_due_date        :datetime
 #  status                    :enum             default("pending"), not null
+#  student_due_date          :datetime
+#  student_late_due_date     :datetime
 #  created_at                :datetime         not null
 #  updated_at                :datetime         not null
 #  assignment_id             :bigint           not null
@@ -100,7 +102,29 @@ class Request < ApplicationRecord
       return false
     end
 
+    refresh_student_deadline
+    save!(validate: false) if has_changes_to_save?
     approve(lms_facade, acting_user)
+  end
+
+  # The student's deadlines for this assignment without an extension.
+  def original_due_date
+    student_due_date || assignment&.due_date
+  end
+
+  def original_late_due_date
+    student_late_due_date || assignment&.late_due_date
+  end
+
+  # Looks up the student's own deadline, for LMSs that have them. Only a
+  # difference is stored, so other requests keep following the assignment's
+  # deadline when it moves.
+  def refresh_student_deadline
+    return unless assignment&.student_deadlines?
+
+    deadline = StudentDeadline.for(assignment, user)
+    self.student_due_date = (deadline.due_date unless deadline.due_date == assignment.due_date)
+    self.student_late_due_date = (deadline.late_due_date unless deadline.late_due_date == assignment.late_due_date)
   end
 
   # Class methods
@@ -111,7 +135,7 @@ class Request < ApplicationRecord
     rows = where(course: course, status: 'approved')
       .joins(:assignment)
       .group(:user_id, :assignment_id)
-      .pluck(:user_id, Arel.sql('GREATEST(0, MAX(requested_due_date::date - assignments.due_date::date))'))
+      .pluck(:user_id, Arel.sql('GREATEST(0, MAX(requested_due_date::date - COALESCE(student_due_date, assignments.due_date)::date))'))
 
     rows.each_with_object(Hash.new(0)) do |(user_id, max_days), totals|
       totals[user_id] += max_days
@@ -156,14 +180,14 @@ class Request < ApplicationRecord
   end
 
   def calculate_days_difference
-    (requested_due_date.to_date - assignment.due_date.to_date).to_i
+    (requested_due_date.to_date - original_due_date.to_date).to_i
   end
 
   # The number of days to show people. The class deadline can move past the
   # requested date, which should read as no extension rather than a negative
   # count. Returns nil when either date is missing.
   def extension_days
-    return unless requested_due_date && assignment&.due_date
+    return unless requested_due_date && original_due_date
 
     [ calculate_days_difference, 0 ].max
   end
@@ -171,9 +195,9 @@ class Request < ApplicationRecord
   # False once the class deadline has reached the requested date, at which point
   # this request no longer gives the student any extra time.
   def extends_current_deadline?
-    return true unless requested_due_date && assignment&.due_date
+    return true unless requested_due_date && original_due_date
 
-    requested_due_date > assignment.due_date
+    requested_due_date > original_due_date
   end
 
   # Set when a request met the auto-approval rules but could not be approved
@@ -279,7 +303,7 @@ class Request < ApplicationRecord
     settings = course.course_settings
     return true unless settings.enable_min_hours_before_deadline
 
-    hours_until_deadline = (assignment.due_date - Time.current) / 1.hour
+    hours_until_deadline = (original_due_date - Time.current) / 1.hour
     met = hours_until_deadline >= settings.min_hours_before_deadline.to_i
     unless met
       Rails.logger.info "Auto-approval skipped for request #{id}: #{hours_until_deadline.round(1)}h until deadline " \
@@ -328,9 +352,8 @@ class Request < ApplicationRecord
       when PensiveFacade
         course_id = course.pensive_id
         user_id = user.email
-        # Pensive keeps the student's own late deadline unless it is sent one.
-        # Flextensions only knows the assignment's, which could be later than
-        # their section's.
+        # Pensive keeps the student's own late deadline unless it is sent one,
+        # and it knows that deadline even when Flextensions could not look it up.
         send_late_due_date = date_calculator.extends_late_due_date?
       else
         raise "Unsupported LMS Facade: #{lms_facade.class.name}"
@@ -472,7 +495,7 @@ class Request < ApplicationRecord
       'course_name' => course.course_name,
       'course_code' => course.course_code,
       'status' => status.capitalize,
-      'original_due_date' => assignment.due_date.strftime(EMAIL_DATE_FORMAT),
+      'original_due_date' => original_due_date.strftime(EMAIL_DATE_FORMAT),
       'new_due_date' => requested,
       'requested_due_date' => requested,
       'requested_days' => days,
@@ -492,7 +515,7 @@ class Request < ApplicationRecord
     [
       [ 'Assignment', assignment.name ],
       [ 'Status', approved || status == 'denied' ? status.capitalize : 'Pending review' ],
-      [ 'Original Due Date', assignment.due_date&.strftime(EMAIL_DATE_FORMAT) ],
+      [ 'Original Due Date', original_due_date&.strftime(EMAIL_DATE_FORMAT) ],
       [ approved ? 'New Due Date' : 'Requested Due Date', requested_due_date.strftime(EMAIL_DATE_FORMAT) ],
       [ approved ? 'Extension Days' : 'Days Requested', extension_days ],
       [ 'Reason', reason ]
@@ -550,7 +573,7 @@ class Request < ApplicationRecord
 
   def stale_approval_message
     "This request can't be approved: the requested date (#{requested_due_date.strftime(EMAIL_DATE_FORMAT)}) is not " \
-      "later than the assignment's current due date (#{assignment.due_date.strftime(EMAIL_DATE_FORMAT)}). " \
+      "later than the #{student_due_date ? "student's" : "assignment's"} current due date (#{original_due_date.strftime(EMAIL_DATE_FORMAT)}). " \
       'Edit it to choose a later date, or deny it.'
   end
 

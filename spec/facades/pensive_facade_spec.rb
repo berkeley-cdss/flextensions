@@ -83,6 +83,27 @@ RSpec.describe PensiveFacade do
     end
   end
 
+  describe '#student_deadline' do
+    def lookup = facade.student_deadline(hw_url, 'student@example.com')
+
+    def stub_students(students)
+      stub_request(:get, "#{api}/extensions").with(query: { assignment_url: hw_url, student_email: 'student@example.com' })
+                                             .to_return(status: 200, headers: json, body: { assignment_id: 'hw1', students: students }.to_json)
+    end
+
+    it 'returns the deadline that applies now, with no id when there is no extension' do
+      stub_students([ { student_email: 'student@example.com', due_time: '2027-02-01T07:59:00Z', late_due_time: nil, extension: nil } ])
+
+      expect(lookup).to have_attributes(id: nil, override_due_date: '2027-02-01T07:59:00Z', override_late_due_date: nil)
+    end
+
+    it 'raises when Pensive returns no student' do
+      stub_students([])
+
+      expect { lookup }.to raise_error(Lmss::Pensive::RequestError, /did not return/)
+    end
+  end
+
   describe '#provision_extension' do
     let(:course) { create(:course) }
     let(:link) { CourseToLms.create!(course: course, lms: Lms.PENSIVE_LMS, external_course_id: 'abc123') }

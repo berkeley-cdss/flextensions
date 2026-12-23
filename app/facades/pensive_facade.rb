@@ -23,6 +23,8 @@ class PensiveFacade < LmsFacade
     new
   end
 
+  def self.student_deadlines? = true
+
   # Synced assignments store the URL Pensive gave us (see Assignment#external_url),
   # which varies by assignment type. This is the general form.
   def self.assignment_url(base_url, external_course_id, external_assignment_id)
@@ -33,6 +35,14 @@ class PensiveFacade < LmsFacade
   # @return [Array<Lmss::Pensive::Assignment>] every assignment in the class.
   def get_all_assignments(course_id)
     client.list_assignments(course_id).map { |data| Lmss::Pensive::Assignment.new(data) }
+  end
+
+  # The deadline that applies to a student now: their extension's if they have
+  # one, otherwise their section's or the assignment's.
+  #
+  # @return [Lmss::Pensive::Override] without an id if they have no extension.
+  def student_deadline(assignment_url, student_email)
+    Lmss::Pensive::Override.new(client.student_deadline(assignment_url: assignment_url, student_email: student_email))
   end
 
   # Sets the student's extension, replacing any they already have on the

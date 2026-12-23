@@ -9,6 +9,7 @@ export default class extends Controller {
       this._initializeUpdateOnlyMode();
     } else {
       this._initializeNormalMode();
+      this._loadStudentDeadline();
     }
     this._setupListeners();
   }
@@ -26,6 +27,42 @@ export default class extends Controller {
   }
 
   updateAssignment() {
+    this._applySelectedDeadline();
+    this._loadStudentDeadline();
+  }
+
+  // Some LMSs give students their own deadlines (e.g. per section). The page
+  // starts with the assignment's deadline and corrects it once this returns. If
+  // it fails, the server still checks the right deadline on submission.
+  async _loadStudentDeadline() {
+    const option = this.assignmentSelectTarget.selectedOptions[0];
+    if (!option?.dataset.studentDeadlineUrl) return;
+
+    const url = new URL(option.dataset.studentDeadlineUrl, window.location.origin);
+    const studentSelect = document.getElementById("student-select");
+    if (studentSelect) url.searchParams.set("user_id", studentSelect.value);
+    if (url.href === this.studentDeadlineUrl) return;
+    this.studentDeadlineUrl = url.href;
+
+    try {
+      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const deadline = await response.json();
+      // Another assignment or student was chosen while this was loading.
+      if (url.href !== this.studentDeadlineUrl) return;
+
+      const lateDueDate = deadline.late_due_date || "";
+      if (option.dataset.originalDueDate === deadline.due_date &&
+          (option.dataset.originalLateDueDate || "") === lateDueDate) return;
+      option.dataset.originalDueDate = deadline.due_date;
+      option.dataset.originalLateDueDate = lateDueDate;
+      if (option.selected) this._applySelectedDeadline();
+    } catch (error) {
+      console.error("Could not load the student's deadline", error);
+    }
+  }
+
+  _applySelectedDeadline() {
     const selectedOption = this.assignmentSelectTarget.selectedOptions[0];
     const newOriginalDueDate = selectedOption.dataset.originalDueDate;
     const newLateDueDate = selectedOption.dataset.originalLateDueDate || 'N/A';
@@ -118,6 +155,9 @@ export default class extends Controller {
     );
     this.assignmentSelectTarget.addEventListener("change", () =>
       this.updateAssignment()
+    );
+    document.getElementById("student-select")?.addEventListener("change", () =>
+      this._loadStudentDeadline()
     );
   }
 }

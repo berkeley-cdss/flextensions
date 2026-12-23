@@ -27,6 +27,17 @@ Given(/^(?:I am|I'm|I) (?:logged|log) in as an? (teacher|ta|student|admin)$/i) d
   page.set_rack_session(user_id: user.canvas_uid, username: user.name)
 end
 
+# The student's earlier request supplies their section's deadline, so nothing
+# is requested from Pensive.
+Given(/^"(.*?)" is in Pensive, where the student's section is due (\d+) days from now$/) do |name, days|
+  ENV.delete('PENSIVE_API_KEY')
+  assignment = Assignment.find_by!(name: name)
+  pensive = Lms.find_or_create_by!(id: PENSIVE_LMS_ID, lms_name: 'Pensive', use_auth_token: false)
+  assignment.update!(course_to_lms: create(:course_to_lms, course: @course, lms: pensive, external_course_id: 'abc123'))
+  create(:request, course: @course, assignment: assignment, user: User.find_by!(email: 'user3@berkeley.edu'),
+                   status: 'denied', student_due_date: days.to_i.days.from_now)
+end
+
 # clicking on buttons in a table row
 # And I click New for "Homework 1"
 # And I click Approve for "Homework 2"
@@ -96,11 +107,10 @@ end
 # Then I should see "Original Due Date" formatted as 7 days from now
 # Then I should see "Original Late Due Date" formatted as 10 days from now
 Then(/^I should see "(.*?)" formatted as (\d+) days from now$/) do |label, days_from_now|
-  expected_date = (Time.zone.now + days_from_now.to_i.days).strftime('%a, %b %-d, %Y at %-I:%M%P').strip
-  normalized_expected = expected_date.gsub(/\s+/, ' ').tr("\u00A0", ' ') # Replace multiple spaces and &nbsp; by single space
+  expected_date = (Time.zone.now + days_from_now.to_i.days).strftime('%a, %b %-d, %Y at %-I:%M%P').squish
 
-  page_text = page.text.gsub(/\s+/, ' ').tr("\u00A0", ' ')
-  expect(page_text).to include("#{label}: #{normalized_expected}")
+  # Waits, because the form can update the date after asking the server.
+  expect(page).to have_content("#{label}: #{expected_date}", normalize_ws: true)
 end
 
 # Filling an input with date formatted correctly and calculated days from now as in factories

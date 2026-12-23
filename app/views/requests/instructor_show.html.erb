@@ -67,12 +67,15 @@
 							</p>
 							<div class="row">
 								<div class="col-md-6">
-									<p><strong>Original Due Date: </strong><%= @request.assignment.due_date.strftime('%a, %b %-d, %Y %-I:%M%P') %></p>
+									<p><strong>Original Due Date: </strong><%= @request.original_due_date.strftime('%a, %b %-d, %Y %-I:%M%P') %></p>
 								</div>
 								<div class="col-md-6">
-									<p><strong>Original Late Due Date: </strong><%= @request.assignment.late_due_date&.strftime('%a, %b %-d, %Y %-I:%M%P') || 'N/A' %></p>
+									<p><strong>Original Late Due Date: </strong><%= @request.original_late_due_date&.strftime('%a, %b %-d, %Y %-I:%M%P') || 'N/A' %></p>
 								</div>
 							</div>
+							<% if @request.student_due_date.present? %>
+								<p class="text-muted small">This student's deadline is different from the assignment's main due date, <%= @request.assignment.due_date.strftime('%a, %b %-d, %Y %-I:%M%P') %>.</p>
+							<% end %>
 							<% if @review.extended? %>
 								<p><strong>Current Due Date (approved extension): </strong><%= @review.current_due_date.strftime('%a, %b %-d, %Y %-I:%M%P') %></p>
 							<% end %>
@@ -97,7 +100,7 @@
 								<p><strong>Number of Days: </strong><%= @number_of_days || '#' %></p>
 							</div>
 						</div>
-						<% if @request.status == 'pending' && @assignment&.late_due_date.present? && @review.new_late_due_date.present? %>
+						<% if @request.status == 'pending' && @request.original_late_due_date.present? && @review.new_late_due_date.present? %>
 							<p class="text-muted small mb-2">
 								<i class="fas fa-info-circle"></i>
 								On approval, the late due date will be set to

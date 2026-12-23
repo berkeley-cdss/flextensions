@@ -32,7 +32,7 @@
 					<%= request.created_at.strftime('%a, %b %-d at %-I:%M%P') || 'N/A' %>
 					</td>
                     <td class="text-center align-content-center">
-                    <%= request.assignment&.due_date&.strftime('%a, %b %-d at %-I:%M%P') || 'N/A' %>
+                    <%= request.original_due_date&.strftime('%a, %b %-d at %-I:%M%P') || 'N/A' %>
                     </td>
                     <td class="text-center align-content-center">
                     <%= request.requested_due_date.present? ? request.requested_due_date.strftime('%a, %b %-d at %-I:%M%P') : 'N/A' %>
