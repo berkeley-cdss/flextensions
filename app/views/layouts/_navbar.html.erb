@@ -1,3 +1,9 @@
+<% brand = capture do %>
+	Flextensions
+	<% if (label = environment_label) %>
+		<span class="badge text-bg-warning"><%= label %></span>
+	<% end %>
+<% end %>
 <nav class="navbar navbar-expand-lg navbar-dark bg-primary" aria-label="Main navigation">
 	<div class="container-fluid">
 		<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar-center"
@@ -5,14 +11,14 @@
 			<span class="navbar-toggler-icon"></span>
 		</button>
 		<div class="d-lg-none">
-			<a class="navbar-brand col-lg-3 me-0" href="./">Flextensions</a>
+			<a class="navbar-brand col-lg-3 me-0" href="./"><%= brand %></a>
 		</div>
 		<div class="d-lg-none">
 			<%= render "layouts/color_mode_btn" %>
 		</div>
 
 		<div class="collapse navbar-collapse d-lg-flex" id="navbar-center">
-			<a class="navbar-brand col-lg-3 me-0 d-none d-lg-block" href="/courses">Flextensions</a>
+			<a class="navbar-brand col-lg-3 me-0 d-none d-lg-block" href="/courses"><%= brand %></a>
 			<ul class="navbar-nav col-lg-6 justify-content-lg-center">
 				<li class="nav-item">
 					<a class="nav-link active" aria-current="page" href="/courses">Home</a>
