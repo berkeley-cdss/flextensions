@@ -1,6 +1,23 @@
 require 'rails_helper'
 
 RSpec.describe ApplicationHelper, type: :helper do
+  describe '#environment_label' do
+    [
+      ['development', 'localhost', 'Dev'],
+      ['staging', 'staging.example.org', 'Staging'],
+      ['production', 'flextensions.eecs.cloud', 'eecs.cloud'],
+      ['production', 'flextensions.example.org', nil],
+      ['production', 'noteecs.cloud', nil]
+    ].each do |environment, host, expected|
+      it "identifies #{environment} on #{host}" do
+        allow(Rails).to receive(:env).and_return(environment.inquiry)
+        allow(helper.request).to receive(:host).and_return(host)
+
+        expect(helper.environment_label).to eq(expected)
+      end
+    end
+  end
+
   describe '#current_nav_page' do
     def section_for(controller, action)
       allow(helper).to receive_messages(controller_name: controller, action_name: action)

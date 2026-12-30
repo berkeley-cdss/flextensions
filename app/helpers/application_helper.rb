@@ -1,4 +1,10 @@
 module ApplicationHelper
+  def environment_label
+    return 'Dev' if Rails.env.development?
+    return 'Staging' if Rails.env.staging?
+    return 'eecs.cloud' if request.host.downcase.end_with?('.eecs.cloud')
+  end
+
   def current_nav_page
     case "#{controller_name}##{action_name}"
     when 'courses#show'
