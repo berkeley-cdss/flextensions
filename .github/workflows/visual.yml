@@ -236,9 +236,13 @@ jobs:
       env:
         # Only link to hosted images when this run is able to publish them.
         HOSTED_URL: ${{ secrets.VISUAL_REPORTS_DEPLOY_KEY != '' && format('{0}/pr/{1}', env.REPORTS_URL, github.event.pull_request.number) || '' }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_TITLE: ${{ github.event.pull_request.title }}
       run: |
         ruby script/visual_diff.rb --baseline tmp/visual/baseline --current tmp/visual/current \
-          --output tmp/visual/report ${HOSTED_URL:+--url "$HOSTED_URL"}
+          --output tmp/visual/report ${HOSTED_URL:+--url "$HOSTED_URL"} \
+          --repo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --reports-repo "$GITHUB_SERVER_URL/$REPORTS_REPO" \
+          --pull-request "$PR_NUMBER" --title "$PR_TITLE"
 
     - name: Upload report
       id: report

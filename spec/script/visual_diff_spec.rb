@@ -65,6 +65,21 @@ RSpec.describe VisualDiff do
     expect(diff).not_to be_changes
   end
 
+  it 'links the pull request, both commits and both repositories when told where they live' do
+    write_set('baseline', { 'home' => white })
+    write_set('current', { 'home' => white })
+    linked = described_class.new(baseline: diff.baseline.dir, current: diff.current.dir, output: output,
+                                 repo: 'https://example.test/org/app/', reports_repo: 'https://example.test/org/reports',
+                                 pull_request: '7', title: 'Fix <things>').run
+    page = File.read(File.join(output, 'index.html'))
+
+    expect(page).to include('<a href="https://example.test/org/app/pull/7">Pull request #7: Fix &lt;things&gt;</a>',
+                            'href="https://example.test/org/app/commit/baselinebaselinebaselinebaseline"',
+                            '<a href="https://example.test/org/app">org/app</a>',
+                            '<a href="https://example.test/org/reports">org/reports</a>')
+    expect(linked.markdown).to include('[`current`](https://example.test/org/app/commit/currentcurrentcurrentcurrent)')
+  end
+
   it 'files each snapshot under who is viewing which page, for the report outline' do
     named = lambda do |name|
       described_class::Result.new(name: name).then { |result| [ result.group, result.page, result.variant ] }

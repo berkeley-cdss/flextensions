@@ -94,18 +94,27 @@ class VisualDiff
     end
   end
 
-  attr_reader :baseline, :current, :output, :threshold, :url
+  attr_reader :baseline, :current, :output, :threshold, :url, :repo, :reports_repo, :pull_request, :title
 
   # threshold: fraction of pixels (0.0-1.0) allowed to differ before a snapshot
   # counts as changed.
   # url: where the output directory will be served from, if anywhere. The
   # Markdown summary then links each difference to its image.
-  def initialize(baseline:, current:, output:, threshold: 0.0, url: nil)
+  # repo, reports_repo: web addresses of the repository under test and of the
+  # one the report is published to. With them, commits become links.
+  # pull_request, title: the pull request being compared, linked from the top
+  # of the report.
+  def initialize(baseline:, current:, output:, threshold: 0.0, url: nil, repo: nil, reports_repo: nil,
+                 pull_request: nil, title: nil)
     @baseline = SnapshotSet.new(baseline)
     @current = SnapshotSet.new(current)
     @output = output
     @threshold = threshold
     @url = url&.chomp('/')
+    @repo = repo&.chomp('/')
+    @reports_repo = reports_repo&.chomp('/')
+    @pull_request = pull_request
+    @title = title
   end
 
   def run
@@ -155,6 +164,7 @@ class VisualDiff
 
   def json
     {
+      pull_request: pull_request && { number: pull_request, title: title, url: pull_request_url }.compact,
       baseline: { commit: baseline.commit, browser: baseline.browser },
       current: { commit: current.commit, browser: current.browser },
       counts: counts,
@@ -267,7 +277,15 @@ class VisualDiff
   def commit_range
     return '' unless current.commit
 
-    baseline.commit ? " (`#{baseline.short_commit}` → `#{current.short_commit}`)" : " (`#{current.short_commit}`)"
+    " (#{[baseline, current].select(&:commit).map { |set| markdown_commit(set) }.join(' → ')})"
+  end
+
+  def commit_url(set) = ("#{repo}/commit/#{set.commit}" if repo && set.commit)
+  def pull_request_url = ("#{repo}/pull/#{pull_request}" if repo && pull_request)
+
+  def markdown_commit(set)
+    link = commit_url(set)
+    link ? "[`#{set.short_commit}`](#{link})" : "`#{set.short_commit}`"
   end
 
   def markdown_table
@@ -311,12 +329,15 @@ class VisualDiff
       <body>
       <nav class="toc" aria-label="Pages">
         <p class="title">Visual diffs</p>
+        #{html_repo_links}
         #{outline.map { |group, pages| html_toc_group(group, pages) }.join("\n")}
       </nav>
       <main>
       <header>
+        #{html_pull_request}
         <h1>Visual diffs: #{h(headline)}</h1>
-        <p>#{h(results.size)} snapshots compared. Baseline #{html_side(baseline)}, current #{html_side(current)}.</p>
+        <p>#{h(results.size)} snapshots compared.</p>
+        <dl class="sides"><dt>Baseline</dt><dd>#{html_side(baseline)}</dd><dt>Current</dt><dd>#{html_side(current)}</dd></dl>
         #{warnings.map { |warning| %(<p class="warning">#{h(warning)}</p>) }.join("\n")}
         <p class="legend">#{STATUSES.reject { |status| counts[status].zero? }.map { |status| %(<span class="status #{status}">#{counts[status]} #{status}</span>) }.join(' ')}
           <button type="button" data-open="true">Expand all</button>
@@ -333,7 +354,27 @@ class VisualDiff
   def html_side(set)
     return 'not available' unless set.present?
 
-    [("<code>#{h(set.short_commit)}</code>" if set.commit), ("(#{h(set.browser)})" if set.browser)].compact.join(' ')
+    [(html_commit(set) if set.commit), ("(#{h(set.browser)})" if set.browser)].compact.join(' ')
+  end
+
+  def html_commit(set)
+    code = "<code>#{h(set.short_commit)}</code>"
+    link = commit_url(set)
+    link ? %(<a class="commit" href="#{h(link)}" title="#{h(set.commit)}">#{code}</a>) : code
+  end
+
+  def html_pull_request
+    return '' unless pull_request
+
+    label = h(["Pull request ##{pull_request}", title].compact.join(': '))
+    %(<p class="pull-request">#{pull_request_url ? %(<a href="#{h(pull_request_url)}">#{label}</a>) : label}</p>)
+  end
+
+  def html_repo_links
+    links = { 'Code' => repo, 'Reports' => reports_repo }.compact.map do |label, link|
+      %(<li><span>#{label}</span> <a href="#{h(link)}">#{h(link.split('/').last(2).join('/'))}</a></li>)
+    end
+    links.empty? ? '' : %(<ul class="repos">#{links.join}</ul>)
   end
 
   def anchor(*parts) = parts.join(' ').downcase.gsub(/[^a-z0-9]+/, '-')
@@ -367,10 +408,10 @@ class VisualDiff
   end
 
   CSS = <<~CSS
-    :root { color-scheme: light dark; --border: #d0d7de; --muted: #57606a; --warn: #9a6700;
+    :root { color-scheme: light dark; --border: #d0d7de; --muted: #57606a; --warn: #9a6700; --link: #0969da;
             --changed: #bc4c00; --new: #1a7f37; --removed: #cf222e; --failed: #cf222e; --unchanged: #8c959f; }
     @media (prefers-color-scheme: dark) {
-      :root { --border: #30363d; --muted: #8b949e; --warn: #d29922;
+      :root { --border: #30363d; --muted: #8b949e; --warn: #d29922; --link: #4493f8;
               --changed: #db6d28; --new: #3fb950; --removed: #f85149; --failed: #f85149; --unchanged: #6e7681; }
     }
     * { box-sizing: border-box; }
@@ -384,11 +425,23 @@ class VisualDiff
     .toc a { color: inherit; text-decoration: none; }
     .toc a:hover { text-decoration: underline; }
     .toc .variants { white-space: nowrap; font-size: 12px; }
+    .toc .repos { padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .toc .repos li { justify-content: flex-start; }
+    .toc .repos span { color: var(--muted); min-width: 4.5em; }
+    .toc .repos a, header a { color: var(--link); text-decoration: underline; }
+    .pull-request { font-size: 22px; font-weight: 600; margin: 0 0 12px; }
+    header .pull-request a { text-decoration: none; }
+    header .pull-request a:hover { text-decoration: underline; }
+    .sides { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; color: var(--muted); }
+    .sides dt { font-weight: 600; }
+    .sides dd { margin: 0; }
+    .commit code { font-size: 15px; font-weight: 600; }
     main { padding: 16px 24px 48px; min-width: 0; }
     h1 { font-size: 20px; margin: 0; }
     h2 { font-size: 20px; margin: 32px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
     h3 { font-size: 16px; margin: 20px 0 8px; }
     header p { margin: 4px 0; color: var(--muted); }
+    header p.pull-request { color: inherit; }
     header p.warning { color: var(--warn); }
     .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     .legend button { font: inherit; font-size: 13px; }
@@ -441,6 +494,10 @@ if $PROGRAM_NAME == __FILE__
     opts.on('--url URL', 'Where the report will be served, to link images from the summary') do |value|
       options[:url] = value
     end
+opts.on('--repo URL', 'Repository under test, to link commits and the pull request') { |value| options[:repo] = value }
+    opts.on('--reports-repo URL', 'Repository the report is published to') { |value| options[:reports_repo] = value }
+    opts.on('--pull-request NUMBER', 'Pull request being compared') { |value| options[:pull_request] = value }
+    opts.on('--title TEXT', 'Title of the pull request') { |value| options[:title] = value }
     opts.on('--threshold FRACTION', Float, 'Fraction of pixels that may differ (default 0)') do |value|
       options[:threshold] = value
     end
