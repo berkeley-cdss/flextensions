@@ -23,6 +23,10 @@ RSpec.configure do |config|
   # Use a large, consistent viewport so responsive/off-canvas elements are
   # rendered before the audit runs.
   config.before(:each, :a11y, type: :feature) do
+    # Touching `page` boots the Capybara server, which is checked over HTTP.
+    # This hook runs before any `before` block in the spec file, so the
+    # connection has to be allowed here or the first attempt always fails.
+    WebMock.allow_net_connect! if defined?(WebMock)
     page.driver.browser.manage.window.resize_to(1400, 1400) if page.driver.browser.respond_to?(:manage)
   end
 
@@ -48,7 +52,9 @@ RSpec.configure do |config|
   end
 
   # Runs first: audit the final rendered page for accessibility violations.
+  # Skipped when the same scenarios are being run to capture visual snapshots
+  # (see spec/support/visual_snapshots.rb), which is a separate CI job.
   config.after(:each, :a11y, type: :feature) do
-    audit_page_accessibility
+    audit_page_accessibility unless VisualSnapshots.enabled?
   end
 end
